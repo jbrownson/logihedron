@@ -1,209 +1,153 @@
 import ARKit
-import CompositorServices
+import RealityKit
 import Metal
-import SwiftUI
-
-struct ShellConfiguration: CompositorLayerConfiguration {
-    func makeConfiguration(capabilities: LayerRenderer.Capabilities,
-                           configuration: inout LayerRenderer.Configuration) {
-        configuration.colorFormat = .bgra8Unorm_srgb
-        configuration.depthFormat = .depth32Float
-        let foveation = capabilities.supportsFoveation
-        let layouts=capabilities.supportedLayouts(options:foveation ? [.foveationEnabled] : [])
-        configuration.isFoveationEnabled=foveation
-        configuration.layout=layouts.contains(.layered) ? .layered : .dedicated
-    }
-}
-
-private struct Eye {
-    var projection=matrix_identity_float4x4
-    var view=matrix_identity_float4x4
-}
-private struct Uniforms {
-    var left=Eye(), right=Eye()
-    var model=matrix_identity_float4x4
-    var info=SIMD4<Int32>.zero
-}
+import QuartzCore
 
 enum LaunchFailure: String, LocalizedError {
-    case data="The puzzle data is missing."
-    case gpu="Metal could not prepare the board."
-    case clues="Metal could not prepare the clue dots."
-    case tracking="Vision Pro could not start head tracking."
+    case data = "The puzzle data is missing."
+    case gpu = "Metal could not prepare the board."
+    case tracking = "Vision Pro could not locate the center of the puzzle."
     var errorDescription: String? { rawValue }
 }
 
-// The render thread exclusively owns the scene once start() hands it off.
-// The only shared mutable object is the locked input queue.
-final class Renderer: @unchecked Sendable {
-    private let layer: LayerRenderer
-    private let queue: MTLCommandQueue
-    private let pipeline: MTLRenderPipelineState
-    private let depth: MTLDepthStencilState
-    private let atlas: MTLTexture
-    private let vertices: MTLBuffer
-    private var flags: MTLBuffer
-    private var revision = 0
+@MainActor final class Renderer {
+    let root = Entity()
+    let shell: ModelEntity
+    let center: V3
+    private let mesh: LowLevelMesh
     private var board: Board
-    private var controls: Controls
-    private let inputs=InputQueue()
-    private let session=ARKitSession()
-    private let tracking=WorldTrackingProvider()
-    private var center: V3?
-    private var done=false
-    private let finished: @MainActor (Bool) -> Void
+    private var highlighted: Int?
 
-    @MainActor init(layer:LayerRenderer,board:Board,gain:Float,coast:Float,
-                    finished:@escaping @MainActor (Bool)->Void) throws {
-        self.layer=layer
-        self.board=board
-        self.finished=finished
-        controls=Controls(gain:gain,coast:coast)
-        let device=layer.device
-        guard let queue=device.makeCommandQueue(), let lib=device.makeDefaultLibrary(),
-              let vertex=lib.makeFunction(name:"shellVertex"), let fragment=lib.makeFunction(name:"shellFragment"),
-              let buffer=device.makeBuffer(bytes:board.vertices,length:board.vertices.count*MemoryLayout<Vertex>.stride),
-              let flags=device.makeBuffer(bytes:board.flags(),length:board.cells.count*4) else {throw LaunchFailure.gpu}
-        self.queue=queue
-        self.vertices=buffer
-        self.flags=flags
-        let desc=MTLRenderPipelineDescriptor()
-        desc.vertexFunction=vertex
-        desc.fragmentFunction=fragment
-        desc.colorAttachments[0].pixelFormat=layer.configuration.colorFormat
-        desc.depthAttachmentPixelFormat=layer.configuration.depthFormat
-        if layer.configuration.layout == .layered {
-            desc.maxVertexAmplificationCount=layer.properties.viewCount
+    init(board: Board) async throws {
+        self.board = board
+        center = try await Self.headPosition()
+        let count = board.vertices.count
+        mesh = try LowLevelMesh(descriptor: .init(
+            vertexCapacity: count,
+            vertexAttributes: [
+                .init(semantic: .position, format: .float3, layoutIndex: 0, offset: 0),
+                .init(semantic: .uv0, format: .float2, layoutIndex: 1, offset: 0)
+            ],
+            vertexLayouts: [
+                .init(bufferIndex: 0, bufferStride: MemoryLayout<V3>.stride),
+                .init(bufferIndex: 1, bufferStride: MemoryLayout<V2>.stride)
+            ], indexCapacity: count, indexType: .uint16))
+        mesh.withUnsafeMutableBytes(bufferIndex: 0) { bytes in
+            let positions = bytes.bindMemory(to: V3.self)
+            for i in 0..<count { positions[i] = board.vertices[i].position * ShellDrag.radius }
         }
-        pipeline=try device.makeRenderPipelineState(descriptor:desc)
-        let z=MTLDepthStencilDescriptor()
-        z.isDepthWriteEnabled=true
-        z.depthCompareFunction = .greater
-        guard let depth=device.makeDepthStencilState(descriptor:z) else {throw LaunchFailure.gpu}
-        self.depth=depth
-        guard let clues=ClueAtlas.makeTexture(queue:queue) else {throw LaunchFailure.clues}
-        atlas=clues
-        let input=inputs
-        layer.onSpatialEvent = { events in input.accept(events) }
+        let indices = (0..<count).map { UInt16($0) }
+        mesh.withUnsafeMutableIndices { bytes in indices.withUnsafeBytes { bytes.copyMemory(from: $0) } }
+        let extent = V3(repeating: ShellDrag.radius)
+        mesh.parts.replaceAll([.init(indexCount: count, bounds: .init(min: -extent, max: extent))])
+        Self.updateTiles(mesh: mesh, board: board)
+        var material = UnlitMaterial(applyPostProcessToneMap: false)
+        material.color = .init(tint: .white, texture: .init(try await Self.tiles()))
+        material.faceCulling = .none
+        let resource = try await MeshResource(from: mesh)
+        shell = ModelEntity(mesh: resource, materials: [material])
+        shell.orientation = ShellDrag.initialOrientation
+        root.position = center
+        root.addChild(shell)
+
+        // Keep the hit surface stationary, independent of the animated shell.
+        let shape = try await ShapeResource.generateStaticMesh(
+            positions: board.vertices.map { $0.surface * ShellDrag.radius }, faceIndices: indices)
+        let target = Entity()
+        target.components.set(CollisionComponent(shapes: [shape], isStatic: true))
+        target.components.set(InputTargetComponent())
+        root.addChild(target)
     }
 
-    @MainActor func start() async throws {
-        if WorldTrackingProvider.isSupported {
-            try await session.run([tracking])
-        } else {
-            #if !targetEnvironment(simulator)
-            throw LaunchFailure.tracking
-            #endif
-        }
-        Thread.detachNewThread { [self] in
-            Thread.current.name="Logihedron renderer"
-            Thread.current.qualityOfService = .userInteractive
-            while layer.state != .invalidated && !done {
-                if layer.state == .paused {
-                    controls.cancel()
-                    _ = inputs.drain()
-                    layer.waitUntilRunning()
-                    continue
-                }
-                autoreleasepool { renderFrame() }
+    private static func headPosition() async throws -> V3 {
+        #if targetEnvironment(simulator)
+        if !WorldTrackingProvider.isSupported { return [0, 1.6, 0] }
+        #endif
+        let session = ARKitSession()
+        let tracking = WorldTrackingProvider()
+        try await session.run([tracking])
+        defer { session.stop() }
+        for _ in 0..<120 {
+            if tracking.state == .running, let pose = tracking.queryDeviceAnchor(atTimestamp: CACurrentMediaTime()) {
+                let p = pose.originFromAnchorTransform.columns.3
+                return [p.x, p.y, p.z]
             }
-            session.stop()
-            let solved=board.complete
-            Task { @MainActor [finished] in finished(solved) }
+            try await Task.sleep(for: .milliseconds(16))
         }
+        throw LaunchFailure.tracking
     }
 
-    private func renderFrame(){
-        guard let frame=layer.queryNextFrame() else {return}
-        frame.startUpdate()
-        frame.endUpdate()
-        guard let prediction=frame.predictTiming() else {return}
-        LayerRenderer.Clock().wait(until:prediction.optimalInputTime)
-        let drawables:[LayerRenderer.Drawable]
-        if #available(visionOS 26,*) { drawables=frame.queryDrawables() }
-        else { drawables=[frame.queryDrawable()].compactMap { $0 } }
-        guard let first=drawables.first, let buffer=queue.makeCommandBuffer() else {return}
-        frame.startSubmission()
-        defer {frame.endSubmission()}
-        // Sample after the compositor wait to minimize the age of hand input.
-        let pose=anchor(first)
-        if center == nil, let pose { center=pose.originFromAnchorTransform.columns.3.xyz }
-        let origin=center ?? .zero
-        for sample in inputs.drain() {
-            if controls.process(sample,center:origin,board:&board){done=true}
-        }
-        controls.update(CACurrentMediaTime())
-        if revision != board.revision,
-           let next=layer.device.makeBuffer(bytes:board.flags(),length:board.cells.count*4){
-            flags=next
-            revision=board.revision
-        }
-        for (i,drawable) in drawables.enumerated() {
-            let deviceAnchor=i==0 ? pose : anchor(drawable)
-            drawable.deviceAnchor=deviceAnchor
-            draw(drawable,command:buffer,head:deviceAnchor?.originFromAnchorTransform ?? matrix_identity_float4x4,center:origin)
-            drawable.encodePresent(commandBuffer:buffer)
-        }
-        buffer.commit()
+    private func face(_ point: V3) -> Int {
+        board.cell(at: shell.orientation.inverse.act(point - center))
     }
 
-    private func anchor(_ drawable:LayerRenderer.Drawable)->DeviceAnchor? {
-        guard tracking.state == .running else {return nil}
-        let duration=LayerRenderer.Clock.Instant.epoch.duration(to:drawable.frameTiming.presentationTime).components
-        let seconds=Double(duration.seconds)+Double(duration.attoseconds)*1e-18
-        return tracking.queryDeviceAnchor(atTimestamp:seconds)
+    func tap(_ point: V3, hand: Int) -> Bool {
+        if board.complete { return true }
+        board.select(face(point), hand: hand)
+        highlighted = nil
+        Self.updateTiles(mesh: mesh, board: board)
+        return false
     }
 
-    private func draw(_ drawable:LayerRenderer.Drawable,command:MTLCommandBuffer,head:simd_float4x4,center:V3){
-        let views=drawable.views
-        guard !views.isEmpty else {return}
-        func eye(_ i:Int)->Eye {
-            Eye(projection:drawable.computeProjection(viewIndex:i), view:simd_inverse(head*views[i].transform))
-        }
-        let layered=layer.configuration.layout == .layered
-        var u=Uniforms()
-        u.model=simd_float4x4(controls.orientation)
-        u.model.columns.3=V4(center,1)
-        let f=controls.feedback
-        u.info=[f.x,f.y,board.complete ? 1 : 0,0]
-        for i in 0..<(layered ? 1 : views.count) {
-            let map=views[i].textureMap
-            let idx=map.textureIndex
-            let pass=MTLRenderPassDescriptor()
-            let color=pass.colorAttachments[0]!
-            color.texture=drawable.colorTextures[idx]
-            color.loadAction = .clear
-            color.storeAction = .store
-            color.clearColor=MTLClearColorMake(0.002,0.003,0.009,1)
-            pass.depthAttachment.texture=drawable.depthTextures[idx]
-            pass.depthAttachment.loadAction = .clear
-            pass.depthAttachment.storeAction = .store
-            pass.depthAttachment.clearDepth=0
-            let rates=drawable.rasterizationRateMaps
-            if !rates.isEmpty { pass.rasterizationRateMap=rates[min(idx,rates.count-1)] }
-            if layered { pass.renderTargetArrayLength=views.count }
-            guard let encoder=command.makeRenderCommandEncoder(descriptor:pass) else {continue}
-            encoder.setRenderPipelineState(pipeline)
-            encoder.setDepthStencilState(depth)
-            u.left=eye(i)
-            if layered && views.count>1 {
-                u.right=eye(1)
-                encoder.setViewports(views.map { $0.textureMap.viewport })
-                var mappings=views.indices.map {
-                    MTLVertexAmplificationViewMapping(viewportArrayIndexOffset:UInt32($0),
-                                                     renderTargetArrayIndexOffset:UInt32(views[$0].textureMap.sliceIndex))
+    func highlight(_ point: V3, hand: Int) {
+        highlighted = face(point)
+        Self.updateTiles(mesh: mesh, board: board, selected: highlighted, hand: hand)
+    }
+
+    func clearHighlight() {
+        guard highlighted != nil else { return }
+        highlighted = nil
+        Self.updateTiles(mesh: mesh, board: board)
+    }
+
+    private static func updateTiles(mesh: LowLevelMesh, board: Board, selected: Int? = nil, hand: Int = 0) {
+        let flags = board.flags()
+        mesh.withUnsafeMutableBytes(bufferIndex: 1) { bytes in
+            let uv = bytes.bindMemory(to: V2.self)
+            var i = 0
+            for (index, cell) in board.cells.enumerated() {
+                let sides = cell.neighbors.count
+                let origin = Tile.origin(flags[index], sides: sides,
+                                         pressed: selected == index ? (hand < 0 ? -1 : 1) : 0, won: board.complete)
+                for _ in 0..<(3 * sides) {
+                    uv[i] = origin + board.vertices[i].uvOffset
+                    i += 1
                 }
-                encoder.setVertexAmplificationCount(views.count,viewMappings:&mappings)
-            } else { encoder.setViewport(map.viewport) }
-            encoder.setVertexBuffer(vertices,offset:0,index:0)
-            encoder.setVertexBuffer(flags,offset:0,index:1)
-            encoder.setVertexBytes(&u,length:MemoryLayout<Uniforms>.stride,index:2)
-            encoder.setFragmentTexture(atlas,index:0)
-            encoder.drawPrimitives(type:.triangle,vertexStart:0,vertexCount:board.vertices.count)
-            encoder.endEncoding()
+            }
         }
     }
-}
-private extension SIMD4<Float> {
-    var xyz: SIMD3<Float> { [x,y,z] }
+
+    private static func tiles() async throws -> TextureResource {
+        guard let device = MTLCreateSystemDefaultDevice(), let queue = device.makeCommandQueue(),
+              let library = device.makeDefaultLibrary(), let clues = ClueAtlas.makeTexture(queue: queue),
+              let command = queue.makeCommandBuffer() else { throw LaunchFailure.gpu }
+        let descriptor = MTLRenderPipelineDescriptor()
+        descriptor.vertexFunction = library.makeFunction(name: "shellVertex")
+        descriptor.fragmentFunction = library.makeFunction(name: "shellFragment")
+        descriptor.colorAttachments[0].pixelFormat = .rgba8Unorm_srgb
+        let pipeline = try await device.makeRenderPipelineState(descriptor: descriptor)
+        let texture = try LowLevelTexture(descriptor: .init(
+            pixelFormat: .rgba8Unorm_srgb, width: 160 * Tile.columns, height: 160 * Tile.rows,
+            mipmapLevelCount: 5, textureUsage: [.shaderRead, .renderTarget]))
+        let target = texture.replace(using: command)
+        let pass = MTLRenderPassDescriptor()
+        pass.colorAttachments[0].texture = target
+        pass.colorAttachments[0].loadAction = .dontCare
+        pass.colorAttachments[0].storeAction = .store
+        guard let encoder = command.makeRenderCommandEncoder(descriptor: pass) else { throw LaunchFailure.gpu }
+        var grid = SIMD2<UInt32>(UInt32(Tile.columns), UInt32(Tile.rows))
+        encoder.setRenderPipelineState(pipeline)
+        encoder.setVertexBytes(&grid, length: MemoryLayout.size(ofValue: grid), index: 0)
+        encoder.setFragmentTexture(clues, index: 0)
+        encoder.drawPrimitives(type: .triangle, vertexStart: 0, vertexCount: 6,
+                               instanceCount: Tile.columns * Tile.rows)
+        encoder.endEncoding()
+        guard let blit = command.makeBlitCommandEncoder() else { throw LaunchFailure.gpu }
+        blit.generateMipmaps(for: target)
+        blit.endEncoding()
+        command.commit()
+        await command.completed()
+        if let error = command.error { throw error }
+        return try await TextureResource(from: texture)
+    }
 }

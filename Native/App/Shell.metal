@@ -1,43 +1,31 @@
 #include <metal_stdlib>
 using namespace metal;
 
-struct Vertex { float4 point, center; };
-struct Eye { float4x4 projection, view; };
-struct Frame {
-    Eye eyes[2];
-    float4x4 model;
-    int4 info; // selected face, hand, complete, unused
-};
+// Render each visual state once. RealityKit samples these tiles while it
+// handles stereo rendering and animates the shell as a single entity.
 struct Raster {
     float4 clip [[position]];
     float2 xy;
-    float edge;
-    float light;
     int4 flags [[flat]];
     int hand [[flat]];
     int won [[flat]];
+    int sides [[flat]];
 };
 
-vertex Raster shellVertex(uint id [[vertex_id]], ushort eyeID [[amplification_id]],
-                          device const Vertex *vertices [[buffer(0)]],
-                          device const char4 *flags [[buffer(1)]],
-                          constant Frame &frame [[buffer(2)]]) {
-    Vertex v=vertices[id];
-    Eye eye=frame.eyes[eyeID];
-    // Print the markings in shell space. Both eyes see the same pattern,
-    // even when the viewer rolls their head or a face crosses a pole.
-    float3 n=-normalize(v.center.xyz);
-    float3 axis=abs(n.y)<.99f ? float3(0,1,0) : float3(0,0,1);
-    float3 right=normalize(cross(axis,n));
-    float3 up=cross(n,right);
-    float3 d=(v.point.xyz-v.center.xyz)/v.center.w;
-    float2 xy=float2(dot(d,right),dot(d,up));
-    float4 world=frame.model*float4(v.point.xyz*3.f,1.f);
-    float4 clip=eye.projection*(eye.view*world);
-    int face=int(id/18);
-    float3 worldNormal=(frame.model*float4(n,0.f)).xyz;
-    float light=dot(worldNormal,normalize(float3(-.38f,.87f,.32f)));
-    return {clip,xy,v.point.w,light,int4(flags[face]),face==frame.info.x ? frame.info.y : 0,frame.info.z};
+vertex Raster shellVertex(uint id [[vertex_id]], uint tile [[instance_id]],
+                          constant uint2 &grid [[buffer(0)]]) {
+    const float2 corners[] = {{0,0},{1,0},{0,1},{0,1},{1,0},{1,1}};
+    float2 uv=corners[id];
+    int col=int(tile % grid.x);
+    int row=int(tile / grid.x);
+    float2 clip=(float2(col,row)+uv)/float2(grid)*2.f-1.f;
+    int highlight=row%6;
+    int clue=col<21 ? col%7 : -1;
+    int mark=clue<0 ? col-23 : 0;
+    int status=clue<0 ? 0 : col/7-1;
+    int hand=highlight==3 ? -1 : highlight==4 ? 1 : 0;
+    return {float4(clip,0,1),(uv-.5f)/.44f,
+            int4(clue,mark,highlight<3 ? highlight : 0,status),hand,highlight==5,row<6?6:5};
 }
 
 static float line(float v,float halfWidth){
@@ -47,10 +35,15 @@ static float line(float v,float halfWidth){
 fragment half4 shellFragment(Raster in [[stage_in]], texture2d<float> atlas [[texture(0)]]) {
     constexpr sampler smoothSampler(filter::linear,mip_filter::linear,address::clamp_to_edge);
     int clue=in.flags.x, mark=in.flags.y, focus=in.flags.z, status=in.flags.w;
-    float r=in.edge;
     float2 p=in.xy;
+    float r=0;
+    for(int i=0;i<in.sides;i++){
+        float angle=(2*i+1)*M_PI_F/in.sides;
+        r=max(r,dot(p,float2(cos(angle),sin(angle))));
+    }
+    r=min(1.f,r/cos(M_PI_F/in.sides));
     float g=length(p);
-    float shade=.42f+.37f*in.light+.11f*p.y;
+    float shade=.52f+.15f*p.y-.07f*p.x;
     float3 color=mix(float3(.06,.08,.18),float3(.22,.24,.47),shade);
     color+=float3(.035,.025,.062)*(1-r*r);
     float3 trim=float3(.51,.55,.96);
@@ -91,6 +84,6 @@ fragment half4 shellFragment(Raster in [[stage_in]], texture2d<float> atlas [[te
     }else{
         color=mix(color,float3(.60,.66,.94),line(abs(p.x)+abs(p.y)-.105f,.019f)*.85f);
     }
-    // The compositor target is sRGB. The palette above is expressed in display values.
+    // The tile texture is sRGB. The palette above is expressed in display values.
     return half4(half3(powr(saturate(color),float3(2.2))),1);
 }

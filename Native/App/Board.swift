@@ -2,11 +2,26 @@ import Foundation
 import simd
 
 typealias V3 = SIMD3<Float>
-typealias V4 = SIMD4<Float>
+typealias V2 = SIMD2<Float>
+
+// Atlas columns contain the 21 clue states, then the five playable/fixed
+// states. Each polygon has six rows for focus, hand feedback and completion.
+enum Tile {
+    static let columns = 26
+    static let rows = 12
+    static let scale = V2(Float(columns), Float(rows))
+
+    static func origin(_ state: SIMD4<Int8>, sides: Int, pressed: Int, won: Bool) -> V2 {
+        let col = state.x < 0 ? 23 + Int(state.y) : Int(state.x) + 7 * (Int(state.w) + 1)
+        let emphasis = won ? 5 : pressed < 0 ? 3 : pressed > 0 ? 4 : Int(state.z)
+        return (V2(Float(col), Float(emphasis + (sides == 5 ? 6 : 0))) + 0.5) / scale
+    }
+}
 
 struct Vertex {
-    var point: V4 // xyz in shell space, w = distance to the edge (0 at center, 1 at rim)
-    var center: V4 // xyz face center, w = face radius
+    let position: V3
+    let surface: V3
+    let uvOffset: V2
 }
 
 struct Board {
@@ -22,7 +37,6 @@ struct Board {
     private(set) var states: [Int]
     private(set) var pinned: Int?
     private(set) var complete = false
-    private(set) var revision = 0
 
     init(data: Data, index: Int, defaults: UserDefaults = .standard) throws {
         let rows = try JSONDecoder().decode([[[Int]]].self, from: data)[index]
@@ -39,29 +53,28 @@ struct Board {
             }
         }
         states = current
-        // Each face occupies six triangle slots. Degenerate padding for the
-        // twelve pentagons lets the vertex shader derive cell ID from vertex ID.
+        // The visible shell has narrow seams. The stationary input surface
+        // uses the same corners without insets so a drag can start on a seam.
         var result = [Vertex]()
         result.reserveCapacity(cells.count * 18)
-        for c in cells {
+        for (index, c) in cells.enumerated() {
             let n = c.neighbors
             let ring = n.indices.map { j in
-                simd_normalize(c.direction + cells[n[j]].direction + cells[n[(j+1)%n.count]].direction)
+                // Identical summation order gives all three adjoining faces
+                // bit-identical corners for the continuous hit surface.
+                let ids = [index, n[j], n[(j + 1) % n.count]].sorted()
+                return simd_normalize(cells[ids[0]].direction + cells[ids[1]].direction + cells[ids[2]].direction)
             }
             let center = ring.reduce(V3.zero,+) / Float(ring.count)
-            let size = ring.reduce(Float(0)) { $0 + simd_distance(center,$1) } / Float(ring.count)
-            let base = V4(center,size)
-            let middle = Vertex(point: V4(center,0), center: base)
-            for j in 0..<6 {
-                result.append(middle)
-                if j == ring.count {
-                    result += [middle,middle]
-                } else {
-                    for p in [ring[j],ring[(j+1)%ring.count]] {
-                        let inset = center + (p-center) * 0.953
-                        result.append(Vertex(point: V4(inset,1), center: base))
-                    }
-                }
+            let middle = Vertex(position: center, surface: center, uvOffset: .zero)
+            let corners = ring.indices.map { j -> Vertex in
+                let angle = 2 * Float.pi * Float(j) / Float(n.count)
+                let offset = V2(cos(angle), sin(angle)) * 0.44 / Tile.scale
+                return Vertex(position: center + (ring[j] - center) * 0.953, surface: ring[j], uvOffset: offset)
+            }
+            for j in ring.indices {
+                // Inward-facing triangles, with the player at the origin.
+                result += [middle, corners[(j+1) % n.count], corners[j]]
             }
         }
         vertices = result
@@ -82,7 +95,6 @@ struct Board {
     }
 
     mutating func select(_ i: Int, hand: Int, defaults: UserDefaults = .standard) {
-        revision += 1
         guard cells[i].clue < 0 else { pinned = pinned == i ? nil : i; return }
         pinned = nil
         guard cells[i].given == 0 else { return }

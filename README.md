@@ -4,7 +4,7 @@ A spatial logic puzzle for desktop, Vision Pro and Quest 3. The three headset bo
 
 [Play Logihedron](https://jbrownson.github.io/logihedron/)
 
-The [native Vision Pro prototype](Native/) uses Metal and Compositor Services. It includes the three headset boards, adjustable drag sensitivity and glide, and separate on-device saves. The browser version below is still available for comparison and for Quest.
+The [native Vision Pro prototype](Native/) uses SwiftUI gestures, RealityKit and Metal. It includes the three headset boards, optional glide after a flick, and separate on-device saves. The browser version below is still available for comparison and for Quest.
 
 ## Play
 

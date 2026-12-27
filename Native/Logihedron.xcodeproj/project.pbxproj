@@ -18,15 +18,11 @@
   000000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = text.json; path = Boards.json; sourceTree = "<group>"; };
   00000000000000000000002D = { isa = PBXBuildFile; fileRef = 000000000000000000000019; };
   00000000000000000000001A = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
-  00000000000000000000001B = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Motion.h; sourceTree = "<group>"; };
-  00000000000000000000001C = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Motion.c; sourceTree = "<group>"; };
-  000000000000000000000030 = { isa = PBXBuildFile; fileRef = 00000000000000000000001C; };
   00000000000000000000000C = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Logihedron.app; sourceTree = BUILT_PRODUCTS_DIR; };
-  000000000000000000000002 = { isa = PBXGroup; children = (00000000000000000000000D, 000000000000000000000003, 000000000000000000000004, 000000000000000000000005, );  sourceTree = "<group>"; };
+  000000000000000000000002 = { isa = PBXGroup; children = (00000000000000000000000D, 000000000000000000000003, 000000000000000000000005, );  sourceTree = "<group>"; };
   000000000000000000000003 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, 00000000000000000000001D, 000000000000000000000018, 000000000000000000000019, 00000000000000000000001A, ); path = App; sourceTree = "<group>"; };
-  000000000000000000000004 = { isa = PBXGroup; children = (00000000000000000000001B, 00000000000000000000001C, ); path = Core; sourceTree = "<group>"; };
   000000000000000000000005 = { isa = PBXGroup; children = (00000000000000000000000C, ); name = Products; sourceTree = "<group>"; };
-  000000000000000000000006 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000028, 000000000000000000000029, 00000000000000000000002A, 00000000000000000000002B, 000000000000000000000031, 00000000000000000000002C, 000000000000000000000030, ); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000006 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000028, 000000000000000000000029, 00000000000000000000002A, 00000000000000000000002B, 000000000000000000000031, 00000000000000000000002C, ); runOnlyForDeploymentPostprocessing = 0; };
   000000000000000000000007 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000002D, ); runOnlyForDeploymentPostprocessing = 0; };
   000000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
   000000000000000000000009 = { isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000000B; buildPhases = (000000000000000000000006, 000000000000000000000008, 000000000000000000000007, ); buildRules = (); dependencies = (); name = Logihedron; productName = Logihedron; productReference = 00000000000000000000000C; productType = "com.apple.product-type.application"; };
@@ -54,7 +50,6 @@
     INFOPLIST_FILE = App/Info.plist;
     CURRENT_PROJECT_VERSION = 1;
     MARKETING_VERSION = 0.1;
-    SWIFT_OBJC_BRIDGING_HEADER = Core/Motion.h;
     LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
   }; name = Debug; };
   00000000000000000000003D = { isa = XCBuildConfiguration; buildSettings = {
@@ -77,7 +72,6 @@
     INFOPLIST_FILE = App/Info.plist;
     CURRENT_PROJECT_VERSION = 1;
     MARKETING_VERSION = 0.1;
-    SWIFT_OBJC_BRIDGING_HEADER = Core/Motion.h;
     LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
   }; name = Release; };
  };

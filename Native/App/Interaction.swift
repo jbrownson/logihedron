@@ -1,133 +1,169 @@
 import Foundation
 import simd
+
+// The only motion math here maps a native drag on the tangent plane to a
+// rotation around the player. SwiftUI supplies both measured and predicted travel.
+struct ShellDrag {
+    static let radius: Float = 3
+    static let initialOrientation =
+        simd_quatf(angle: .pi, axis: [0,1,0]) * simd_quatf(angle: -0.09, axis: [1,0,0])
+        * simd_quatf(angle: -1.35, axis: [0,1,0]) * simd_quatf(angle: 0.08, axis: [0,0,1])
+
+    let base: simd_quatf
+    let contact: V3
+
+    func orientation(translation: V3) -> simd_quatf {
+        guard simd_length_squared(contact) > 1e-8 else { return base }
+        let axis = simd_cross(simd_normalize(contact), translation)
+        let length = simd_length(axis)
+        guard length.isFinite, length > 1e-6 else { return base }
+        return simd_normalize(simd_quatf(angle: length / Self.radius, axis: axis / length) * base)
+    }
+}
+
 #if os(visionOS)
 import SwiftUI
-import QuartzCore
-#endif
+import RealityKit
 
-// Only value samples cross from the main actor to the render thread.
-struct Sample: Sendable {
-    enum Phase { case begin, move, release, cancel }
-    var phase: Phase
-    var time: Double
-    var origin, ray, grip: V3?
-    var hand: Int
-}
+@MainActor final class PuzzleController: ObservableObject {
+    private(set) var renderer: Renderer?
+    private var drag: ShellDrag?
+    private var glide: AnimationPlaybackController?
+    private var owner: SpatialEventCollection.Event.ID?
+    private var hand = 0
+    private var caught = false
 
-#if os(visionOS)
-final class InputQueue: @unchecked Sendable {
-    private let lock = NSLock()
-    private var samples: [Sample] = []
-    @MainActor private var owner: SpatialEventCollection.Event.ID?
+    func install(_ renderer: Renderer) {
+        self.renderer = renderer
+    }
 
-    @MainActor func accept(_ events: SpatialEventCollection) {
-        for e in events {
-            let phase: Sample.Phase
-            switch e.phase {
+    // SpatialTapGesture doesn't carry chirality. Read only press metadata
+    // here, leaving tap/drag recognition and motion entirely to SwiftUI.
+    func press(_ value: EntityTargetValue<SpatialEventCollection>) {
+        guard let renderer else { return }
+        for event in value.gestureValue {
+            switch event.phase {
             case .active:
-                guard owner == nil || owner == e.id else { continue }
-                phase = owner == nil ? .begin : .move
-                owner = e.id
+                guard owner == nil else { continue }
+                owner = event.id
+                hand = event.chirality == .left ? -1 : event.chirality == .right ? 1 : 0
+                caught = stopGlide()
+                if !caught && drag == nil {
+                    let point = value.convert(event.location3D, from: .local, to: .scene)
+                    renderer.highlight(point, hand: hand)
+                }
             case .ended, .cancelled:
-                guard owner == e.id else { continue }
+                guard owner == event.id else { continue }
                 owner = nil
-                phase = e.phase == .ended ? .release : .cancel
+                renderer.clearHighlight()
+                if event.phase == .cancelled { cancelDrag() }
             @unknown default: continue
             }
-            let ray = e.selectionRay
-            let grip = e.inputDevicePose?.pose3D.position
-            let now = CACurrentMediaTime()
-            let time = abs(e.timestamp-now) < 1 ? e.timestamp : now
-            let sample = Sample(phase:phase, time:time,
-                                origin:ray.map { V3($0.origin.vector) },
-                                ray:ray.map { V3($0.direction.vector) },
-                                grip:grip.map { V3($0.vector) },
-                                hand:e.chirality == .left ? -1 : e.chirality == .right ? 1 : 0)
-            lock.withLock { samples.append(sample) }
         }
     }
 
-    func drain() -> [Sample] {
-        lock.withLock {
-            let result=samples
-            samples=[]
-            return result
+    @discardableResult private func stopGlide() -> Bool {
+        guard let glide, let entity = renderer?.shell else { return false }
+        self.glide = nil
+        guard !glide.isComplete else { return false }
+        let visible = entity.orientation
+        glide.stop()
+        entity.orientation = visible
+        return true
+    }
+
+    func tap(_ value: EntityTargetValue<SpatialTapGesture.Value>) -> Bool {
+        guard let renderer else { return false }
+        defer { caught = false }
+        if stopGlide() || caught { return false }
+        let point = value.convert(value.location3D, from: .local, to: .scene)
+        return renderer.tap(point, hand: hand)
+    }
+
+    func turn(_ value: EntityTargetValue<DragGesture.Value>, ended: Bool, momentum: Bool) {
+        guard let renderer else { return }
+        let shell = renderer.shell
+        if drag == nil {
+            stopGlide()
+            renderer.clearHighlight()
+            let start = value.convert(value.startLocation3D, from: .local, to: .scene)
+            drag = ShellDrag(base: shell.orientation, contact: start - renderer.center)
         }
+        guard let drag else { return }
+        let delta = value.convert(value.translation3D, from: .local, to: .scene)
+        shell.orientation = drag.orientation(translation: delta)
+        guard ended else { return }
+        self.drag = nil
+        caught = false
+        guard momentum else { return }
+        let predicted = value.convert(value.predictedEndTranslation3D, from: .local, to: .scene)
+        var target = shell.transform
+        target.rotation = drag.orientation(translation: predicted)
+        if simd_angle(target.rotation * shell.orientation.inverse) > 0.0001 {
+            glide = shell.move(to: target, relativeTo: shell.parent, duration: 0.4, timingFunction: .easeOut)
+        }
+    }
+
+    func endPress() {
+        owner = nil
+        renderer?.clearHighlight()
+    }
+
+    func cancelDrag() {
+        drag = nil
+        renderer?.clearHighlight()
     }
 }
 
+struct PuzzleSpace: View {
+    @ObservedObject var game: GameSession
+    @Environment(\.openWindow) private var openWindow
+    @Environment(\.dismissImmersiveSpace) private var dismissSpace
+    @StateObject private var controller = PuzzleController()
+    @GestureState private var dragging = false
+
+    var body: some View {
+        RealityView { content in
+            do {
+                let renderer = try await Renderer(board: game.load())
+                guard !Task.isCancelled else { return }
+                controller.install(renderer)
+                content.add(renderer.root)
+            } catch {
+                guard !Task.isCancelled else { return }
+                game.error = error.localizedDescription
+                await exit()
+            }
+        }
+        .gesture(
+            DragGesture().targetedToAnyEntity()
+                .updating($dragging) { _, active, _ in active = true }
+                .onChanged { controller.turn($0, ended: false, momentum: game.momentum) }
+                .onEnded { controller.turn($0, ended: true, momentum: game.momentum) }
+                .exclusively(before: SpatialTapGesture().targetedToAnyEntity().onEnded {
+                    if controller.tap($0) { Task { await exit() } }
+                })
+        )
+        .simultaneousGesture(
+            SpatialEventGesture().targetedToAnyEntity()
+                .onChanged { controller.press($0) }
+                .onEnded { _ in controller.endPress() }
+        )
+        .onChange(of: dragging) { _, active in
+            if !active { controller.cancelDrag() }
+        }
+        .onDisappear { returnHome() }
+    }
+
+    private func returnHome() {
+        guard game.running else { return }
+        game.running = false
+        openWindow(id: "home")
+    }
+
+    private func exit() async {
+        returnHome()
+        await dismissSpace()
+    }
+}
 #endif
-
-extension LGVector {
-    init(_ v: V3) { self.init(x:v.x,y:v.y,z:v.z) }
-}
-
-struct Controls {
-    let gain, coast: Float
-    private var motion = LGMotion()
-    private var base: simd_quatf
-    private(set) var orientation: simd_quatf
-    private var gripMode = false
-    private var down = false
-    private var selection = -1
-    private var hand = 0
-
-    init(gain: Float, coast: Float) {
-        self.gain=gain
-        self.coast=coast
-        // Same orientation as the web game's inside view.
-        let q = simd_quatf(angle:.pi,axis:[0,1,0]) * simd_quatf(angle:-0.09,axis:[1,0,0])
-            * simd_quatf(angle:-1.35,axis:[0,1,0]) * simd_quatf(angle:0.08,axis:[0,0,1])
-        orientation=q
-        base=q
-    }
-
-    var feedback: SIMD2<Int32> {
-        guard down && !motion.dragged && !motion.caught else { return [-1,0] }
-        return [Int32(selection),hand < 0 ? -1 : 1]
-    }
-
-    mutating func cancel() {
-        down=false
-        motion=LGMotion()
-        base=orientation
-    }
-
-    mutating func process(_ sample: Sample, center: V3, board: inout Board, defaults: UserDefaults = .standard) -> Bool {
-        switch sample.phase {
-        case .begin:
-            guard let ray=sample.ray, simd_length_squared(ray)>0.01 else { return false }
-            let r = simd_normalize(ray)
-            let offset=(sample.origin ?? center)-center
-            let along=simd_dot(offset,r)
-            let t = -along + sqrt(max(0,along*along+9-simd_length_squared(offset)))
-            let contact=simd_normalize(offset + r*t)
-            selection=board.cell(at:orientation.inverse.act(contact))
-            hand=sample.hand
-            base=orientation
-            down=true
-            gripMode=sample.grip != nil
-            // A simulator pointer may provide only a ray. Treat its angular
-            // excursion as displacement at the equivalent grip distance.
-            lg_begin(&motion,LGVector(contact),LGVector(sample.grip ?? r/gain),sample.time,gain,coast)
-        case .move:
-            guard down else { return false }
-            if let position = gripMode ? sample.grip : sample.ray.map({ simd_normalize($0)/gain }) {
-                lg_move(&motion,LGVector(position),sample.time)
-            }
-        case .release,.cancel:
-            guard down else { return false }
-            down=false
-            if lg_release(&motion,sample.time,sample.phase == .cancel) {
-                if board.complete { return true }
-                board.select(selection,hand:hand,defaults:defaults)
-            }
-        }
-        return false
-    }
-
-    mutating func update(_ time: Double) {
-        let q=lg_frame(&motion,time)
-        orientation=simd_normalize(simd_quatf(ix:q.x,iy:q.y,iz:q.z,r:q.w)*base)
-    }
-}
