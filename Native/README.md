@@ -4,17 +4,19 @@ Open `Logihedron.xcodeproj` in Xcode with the visionOS SDK and Metal Toolchain i
 
 ## Try the drag
 
-Look at a face, pinch and drag sideways. With **Glide after a flick** enabled, release mid-sweep to coast. Pause before releasing to stop, or pinch again to catch the board without editing a cell. Turn the switch off for direct drags only.
+Choose **RealityKit** (the default), **UIKit** or **Off** under **Glide**. Look at a face, pinch and drag sideways. Release mid-sweep to coast, or pause before releasing to stop. Pinch again to catch the moving board without editing a cell. **Off** disables coasting.
+
+To compare on Vision Pro, use the same board in both modes. Try a slow sweep, a fast flick that comes to rest, then a flick followed by a catch. Watch the dots during the first second of each coast.
 
 ## Check glide smoothness
 
 After a flick, press the Digital Crown to return to the picker. **Last glide** reports the most recent coast lasting at least a quarter second. Pinch anywhere on **Last glide** to copy the report, then paste it into chat. The same report appears in the Xcode console.
 
-- **RealityKit** counts scene updates per second. **UIKit** counts changes to the position supplied by UIKit Dynamics per second.
-- **Longest gap** is the largest interval between RealityKit updates during that glide. For gaps of 20 ms or more, the report includes when the longest gap started and how many UIKit position changes occurred during it.
-- **Repeats** counts intervals where the displayed travel stayed unchanged. Some can occur near rest.
+- **RealityKit physics** reports scene updates per second. In the comparison mode, **RealityKit** counts scene updates and **UIKit** counts position changes from UIKit Dynamics.
+- **Longest gap** is the largest interval between scene updates. The report includes timing for gaps of at least 20 ms.
+- **Repeats** counts unchanged shell orientations in RealityKit mode and unchanged displayed offsets in UIKit mode. A few can occur as the body settles.
 
-In Debug builds, each flick also records up to one second of motion in memory. After the glide ends, look for `Logihedron glide trace` in the Xcode console. It compares the percentage change in speed between consecutive scene updates for the raw UIKit position and the shell rotation. The short table shows the steps around the largest change in angular speed. A normal, slowing flick should show some change. Large alternating steps can produce judder even with zero repeated positions.
+In Debug builds, each flick records up to one second of motion in memory. After the glide ends, look for `Logihedron glide trace` in the Xcode console. Both modes report changes in shell speed between consecutive scene updates. The table shows steps around the largest change, alongside angular velocity from RealityKit or raw samples from UIKit. Large alternating steps can produce judder even with zero repeated positions.
 
 These are app-side measurements. They cannot establish how many frames the headset actually presented. For a device profile, the `Shell glide` signpost marks each coast in Instruments.
 
@@ -30,11 +32,12 @@ Each dot stands for one lit neighbor sharing an edge with the clue. A hollow rin
 
 SwiftUI recognizes a drag or a spatial tap on a stationary RealityKit hit surface that spans the seams between cells. A simultaneous spatial event supplies the pinching hand, press highlight and early catch. The gesture recognizers decide whether to rotate or edit.
 
-The app converts SwiftUI’s 3D drag translation into arc length on a shell with a three-meter radius. On release, the app uses SwiftUI’s velocity and 3D prediction to hand the flick to UIKit Dynamics. A dynamic item travels along the flick direction. Its displacement drives the same rotation as the drag. UIKit determines when it comes to rest. A new pinch detaches the item and keeps the visible orientation.
+`ShellMotion.swift` converts 3D drag travel to rotation on a three-meter shell. It uses the release velocity and predicted displacement to compute the instantaneous spin, including for curved drags. `GlideDrivers.swift` contains the platform-specific handoff.
 
-The resistance uses the normal scroll view deceleration rate as a reference. The board is a RealityKit mesh, so its glide can feel different from a scroll view. To compare on device, try a short slow sweep, a fast flick, then a flick followed by a catch. Check that faster flicks coast longer and that the catch leaves the selected cell unchanged.
+- **RealityKit** applies one angular impulse to the shell. Translation is locked, gravity is disabled and the physics shape ignores collisions. RealityKit controls rotation and damping on its engine clock. The app observes the pose for diagnostics and removes the body at rest or on a catch.
+- **UIKit** moves a dynamic item along the flick direction. The display uses the average of successive UIKit velocities over each scene interval and smooths corrections toward the measured position. Projection is limited to 20 ms of travel. UIKit determines the resting position.
 
-During a glide, RealityKit samples UIKit position and velocity at render time. In the Vision Pro traces, UIKit sometimes advanced twice as far on every third update even with a steady 90 Hz callback rate. The display uses the average of successive UIKit velocities over each scene interval, smoothing only the correction toward UIKit’s measured position. Projection is limited to 20 ms of travel. UIKit determines the resting position. Catching the shell preserves the visible pose, and dragging bypasses the correction.
+Both modes use the normal scroll view deceleration rate as a starting point. The physics engines can produce different stopping distances.
 
 RealityKit renders one rotating mesh. Metal prepares a texture atlas of the face designs at startup. Edits change the texture coordinates for the affected visual states. The app includes all three generated boards and runs offline.
 

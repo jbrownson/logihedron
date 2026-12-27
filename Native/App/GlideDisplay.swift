@@ -1,4 +1,5 @@
 import Foundation
+import simd
 
 // The Vision Pro traces show 90 callbacks/s but a long/short/short pattern
 // in the UIKit position increments. Resample using the current UIKit speed.
@@ -53,6 +54,14 @@ struct GlideStats {
     private var gapSamples = 0
     private var lastSample: Int?
     private var lastOffset: CGFloat?
+    private var lastRotation: simd_quatf?
+
+    mutating func recordPhysics(interval: TimeInterval, rotation: simd_quatf) {
+        defer { lastRotation = rotation }
+        guard let lastRotation, interval > 0, interval.isFinite else { return }
+        let same = lastRotation.vector == rotation.vector || lastRotation.vector == -rotation.vector
+        count(interval: interval, updates: 0, same: same)
+    }
 
     mutating func record(interval: TimeInterval, sample: Int, offset: CGFloat) {
         defer {
@@ -61,24 +70,30 @@ struct GlideStats {
         }
         // The first interval includes time before the release.
         guard let lastSample, interval > 0, interval.isFinite else { return }
+        count(interval: interval, updates: sample - lastSample, same: lastOffset == offset)
+    }
+
+    private mutating func count(interval: TimeInterval, updates: Int, same: Bool) {
         frames += 1
         if interval > longest {
             longest = interval
             gapStart = duration
-            gapSamples = sample - lastSample
+            gapSamples = updates
         }
         duration += interval
-        samples += sample - lastSample
-        if lastOffset == offset { repeated += 1 }
+        samples += updates
+        if same { repeated += 1 }
     }
 
     var report: String? {
         guard duration >= 0.25 else { return nil }
-        var text = String(format: "RealityKit %.0f Hz  ·  UIKit %.0f Hz  ·  Longest gap %.1f ms  ·  Repeats %d/%d",
-                      Double(frames) / duration, Double(samples) / duration, longest * 1000, repeated, frames)
+        var text = lastRotation == nil
+            ? String(format: "RealityKit %.0f Hz  ·  UIKit %.0f Hz", Double(frames) / duration, Double(samples) / duration)
+            : String(format: "RealityKit physics  ·  Scene %.0f Hz", Double(frames) / duration)
+        text += String(format: "  ·  Longest gap %.1f ms  ·  Repeats %d/%d", longest * 1000, repeated, frames)
         if longest >= 0.020 {
-            text += String(format: "\nGap start %.2f s of %.2f s  ·  UIKit samples in gap %d",
-                           gapStart, duration, gapSamples)
+            text += String(format: "\nGap start %.2f s of %.2f s", gapStart, duration)
+            if lastRotation == nil { text += String(format: "  ·  UIKit samples in gap %d", gapSamples) }
         }
         return text
     }

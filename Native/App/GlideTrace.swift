@@ -18,10 +18,17 @@ struct GlideTrace: Sendable {
 
     private var frames: [Frame] = []
     private let release: Double
+    private var physics = false
 
     init(release: Double) {
         self.release = release
         frames.reserveCapacity(150)
+    }
+
+    mutating func recordPhysics(now: Double, interval: Double, rotation: simd_quatf, speed: Float) {
+        physics = true
+        record(now: now, interval: interval, sample: 0, sampleTime: 0, raw: 0, visible: 0,
+               rotation: rotation, speed: CGFloat(speed))
     }
 
     mutating func record(now: Double, interval: Double, sample: Int, sampleTime: Double,
@@ -68,26 +75,36 @@ struct GlideTrace: Sendable {
     func summary() -> String? {
         let rows = steps
         guard rows.count >= 5, let first = frames.first else { return nil }
-        let raw = Self.changes(rows, \.input)
         let shown = Self.changes(rows, \.degrees)
         func p95(_ values: [Double]) -> Double {
             values.sorted()[Int(ceil(0.95 * Double(values.count))) - 1]
         }
         let worst = shown.indices.max { shown[$0] < shown[$1] }! + 1
-        let missed = rows.filter { $0.updates == 0 }.count
-        let batches = rows.filter { $0.updates > 1 }.count
-        var lines = [String(format: "Logihedron glide trace | first %.0f ms | %d intervals | release to first %.1f ms",
-                            frames.last!.wall * 1000, rows.count, first.wall * 1000),
-                     String(format: "Speed change p95 / max | UIKit %.1f%% / %.1f%% | shell %.1f%% / %.1f%%",
-                            p95(raw), raw.max()!, p95(shown), shown[worst - 1]),
-                     String(format: "Max scene %.1f ms | max callback %.1f ms | no sample %d | multiple %d",
-                            rows.map(\.dt).max()! * 1000, rows.map(\.wall).max()! * 1000, missed, batches),
-                     "Around largest change | step, scene ms, wall ms, UIKit ms, samples, raw pt, shown pt, degrees, UIKit pt/s"]
+        let engine = physics ? "RealityKit physics" : "UIKit"
+        var lines = [String(format: "Logihedron glide trace | \(engine) | first %.0f ms | %d intervals | release to first %.1f ms",
+                            frames.last!.wall * 1000, rows.count, first.wall * 1000)]
+        var speeds = "Speed change p95 / max"
+        var timing = String(format: "Max scene %.1f ms | max callback %.1f ms",
+                            rows.map(\.dt).max()! * 1000, rows.map(\.wall).max()! * 1000)
+        if !physics {
+            let raw = Self.changes(rows, \.input)
+            speeds += String(format: " | UIKit %.1f%% / %.1f%%", p95(raw), raw.max()!)
+            timing += String(format: " | no sample %d | multiple %d",
+                             rows.filter { $0.updates == 0 }.count, rows.filter { $0.updates > 1 }.count)
+        }
+        speeds += String(format: " | shell %.1f%% / %.1f%%", p95(shown), shown[worst - 1])
+        let columns = physics ? "degrees, body rad/s" : "UIKit ms, samples, raw pt, shown pt, degrees, UIKit pt/s"
+        lines += [speeds, timing, "Around largest change | step, scene ms, wall ms, " + columns]
         for i in max(0, worst - 4)...min(rows.count - 1, worst + 3) {
             let s = rows[i]
-            lines.append(String(format: "%d %.2f %.2f %.2f %d %.3f %.3f %.4f %.1f",
-                                i + 1, s.dt * 1000, s.wall * 1000, s.clock * 1000,
-                                s.updates, s.input, s.output, s.degrees, s.speed))
+            if physics {
+                lines.append(String(format: "%d %.2f %.2f %.4f %.4f",
+                                    i + 1, s.dt * 1000, s.wall * 1000, s.degrees, s.speed))
+            } else {
+                lines.append(String(format: "%d %.2f %.2f %.2f %d %.3f %.3f %.4f %.1f",
+                                    i + 1, s.dt * 1000, s.wall * 1000, s.clock * 1000,
+                                    s.updates, s.input, s.output, s.degrees, s.speed))
+            }
         }
         return lines.joined(separator: "\n")
     }

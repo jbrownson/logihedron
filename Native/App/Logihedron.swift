@@ -26,7 +26,7 @@ struct Logihedron: App {
     @Published var reset=false
     @Published var error:String?
     @Published var index=0
-    @Published var momentum = true
+    @Published var glideMode: GlideMode = .realityKit
     @Published var glideReport: String?
     @Published private(set) var copied = false
     private var copyReset: Task<Void, Never>?
@@ -65,7 +65,14 @@ struct Lobby: View {
                     Text("\(game.sizes[i]) faces").tag(i)
                 }
             }.pickerStyle(.segmented)
-            Toggle("Glide after a flick", isOn: $game.momentum)
+            HStack {
+                Text("Glide")
+                Picker("Glide", selection: $game.glideMode) {
+                    ForEach(GlideMode.allCases, id: \.self) { mode in
+                        Text(mode.rawValue).tag(mode)
+                    }
+                }.pickerStyle(.segmented).labelsHidden()
+            }
             Text("Drag to turn the shell. Pinch to catch it. When all the edges glow mint, pinch to finish. Press the Digital Crown to leave early. Progress saves automatically.")
                 .font(.callout).foregroundStyle(.secondary)
             if let report = game.glideReport {

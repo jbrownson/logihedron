@@ -8,7 +8,7 @@ import simd
         let release = V3(0.17, -0.09, 0)
         let held = drag.orientation(translation: release)
         // A slow and a fast release in the same direction. Supply offsets
-        // to the adapter directly, leaving the time evolution to UIKit.
+        // to the adapter directly, leaving the time evolution to the OS.
         for points: CGFloat in [20, 350] {
             let step = V3(0.0006, 0.0008, 0)
             let flick = ShellFlick(drag: drag, release: release, prediction: release + step * Float(points),
@@ -30,6 +30,21 @@ import simd
         let depth = ShellFlick(drag: side, release: .zero, prediction: [0, 0, -0.1],
                                projectedPoints: 100, planarProjection: .zero, velocity: .zero)!
         assert(depth.speed == 400)
+        assert(simd_distance(depth.angularVelocity, [0, 0.4 / 3, 0]) < 1e-6)
+        // Check the instantaneous spin against the held pose on either
+        // side of release, including curved drags and nonidentity bases.
+        for start in [drag, side, ShellDrag(base: drag.base, contact: [1, 2, -2])] {
+            for delta: V3 in [.zero, [0.001, 0, 0], release, [1, -2, 0.5], [-3, 0.4, 0.1]] {
+                let spin = ShellFlick(drag: start, release: delta, prediction: delta + V3(0.2, 0.3, -0.1),
+                                      projectedPoints: 300, planarProjection: CGSize(width: 200, height: 100),
+                                      velocity: CGSize(width: 800, height: 400))!
+                let dt: CGFloat = 0.001
+                let before = spin.orientation(travel: -dt * spin.speed)
+                let after = spin.orientation(travel: dt * spin.speed)
+                let observed = (after * before.inverse).imag / Float(dt)
+                assert(simd_distance(spin.angularVelocity, observed) < 0.0003)
+            }
+        }
         assert(simd_distance(depth.orientation(travel: 200).vector,
                              side.orientation(translation: [0, 0, -0.2]).vector) < 1e-6)
         print("Verified slow, fast, stationary and depth-only release handoffs")
@@ -163,6 +178,21 @@ import simd
             return trace
         }
 
+        var direct = GlideTrace(release: 0)
+        var stats = GlideStats()
+        for i in 0...90 {
+            let t = Double(i) * dt
+            let q = simd_quatf(angle: Float(t), axis: [0, 1, 0])
+            direct.recordPhysics(now: t, interval: dt, rotation: q, speed: 1)
+            stats.recordPhysics(interval: dt, rotation: q)
+        }
+        assert(stats.frames == 90 && stats.repeated == 0)
+        let end = simd_quatf(angle: 1, axis: [0, 1, 0])
+        stats.recordPhysics(interval: 0.025, rotation: simd_quatf(vector: -end.vector))
+        assert(stats.repeated == 1 && stats.report!.contains("RealityKit physics"))
+        assert(!stats.report!.contains("UIKit") && !direct.summary()!.contains("UIKit"))
+        assert(direct.summary()!.contains("body rad/s"))
+        assert(GlideTrace.changes(direct.steps, \.degrees).max()! < 0.01)
         let smooth = makeTrace(jitter: false)
         let uneven = makeTrace(jitter: true)
         let corrected = makeTrace(jitter: true, corrected: true)

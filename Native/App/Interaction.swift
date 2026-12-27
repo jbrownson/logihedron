@@ -1,104 +1,13 @@
-import Foundation
-import simd
-
-// The only motion math here maps a native drag on the tangent plane to a
-// rotation around the player. SwiftUI supplies both measured and predicted travel.
-struct ShellDrag {
-    static let radius: Float = 3
-    static let initialOrientation =
-        simd_quatf(angle: .pi, axis: [0,1,0]) * simd_quatf(angle: -0.09, axis: [1,0,0])
-        * simd_quatf(angle: -1.35, axis: [0,1,0]) * simd_quatf(angle: 0.08, axis: [0,0,1])
-
-    let base: simd_quatf
-    let contact: V3
-
-    func orientation(translation: V3) -> simd_quatf {
-        guard simd_length_squared(contact) > 1e-8 else { return base }
-        let axis = simd_cross(simd_normalize(contact), translation)
-        let length = simd_length(axis)
-        guard length.isFinite, length > 1e-6 else { return base }
-        return simd_normalize(simd_quatf(angle: length / Self.radius, axis: axis / length) * base)
-    }
-}
-
-// UIKit moves a point along the flick direction. Extend the same drag
-// through that distance so even an off-axis release starts at the held pose.
-struct ShellFlick {
-    let drag: ShellDrag
-    let release: V3
-    let displacementPerPoint: V3
-    let speed: CGFloat
-
-    init?(drag: ShellDrag, release: V3, prediction: V3, projectedPoints: CGFloat,
-          planarProjection: CGSize, velocity: CGSize) {
-        let displacement = prediction - release
-        let tangent = simd_cross(drag.contact, displacement)
-        guard projectedPoints.isFinite, projectedPoints > 0,
-              simd_length_squared(tangent).isFinite, simd_length_squared(tangent) > 1e-12 else { return nil }
-
-        // SwiftUI exposes velocity in 2D and predicted travel in 3D. Use
-        // their shared XY projection to get points/second along the full ray.
-        // For depth-only flicks use the SDK's DragGesture.Value.velocity
-        // conversion (four times the remaining projected displacement).
-        let xy = hypot(planarProjection.width, planarProjection.height)
-        let factor = xy > 1e-6 ? hypot(velocity.width, velocity.height) / xy : 4
-        speed = projectedPoints * factor
-        guard speed.isFinite, speed > 0 else { return nil }
-        self.drag = drag
-        self.release = release
-        displacementPerPoint = displacement / Float(projectedPoints)
-    }
-
-    func orientation(travel: CGFloat) -> simd_quatf {
-        drag.orientation(translation: release + displacementPerPoint * Float(travel))
-    }
-}
-
-#if os(visionOS)
 import SwiftUI
 import RealityKit
-import UIKit
-import QuartzCore
 import os
-
-// No view or timer is needed. UIKit owns the integration and rest decision.
-@MainActor private final class ScrollItem: NSObject, UIDynamicItem {
-    let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
-    var transform = CGAffineTransform.identity
-    private weak var animator: UIDynamicAnimator?
-    private(set) var sample = 0
-    private(set) var sampleTime: TimeInterval
-    var center = CGPoint.zero {
-        didSet {
-            // Timestamp the position when UIKit delivers it, not when a
-            // RealityKit frame happens to read it.
-            if center.x != oldValue.x, let animator {
-                sample += 1
-                sampleTime = animator.elapsedTime
-            }
-        }
-    }
-    var display = GlideDisplay()
-    var stats = GlideStats()
-    #if DEBUG
-    var trace = GlideTrace(release: CACurrentMediaTime())
-    #endif
-    let flick: ShellFlick
-
-    init(flick: ShellFlick, animator: UIDynamicAnimator) {
-        self.animator = animator
-        sampleTime = animator.elapsedTime
-        self.flick = flick
-    }
-}
 
 @MainActor final class PuzzleController: ObservableObject {
     private(set) var renderer: Renderer?
     private var drag: ShellDrag?
-    private let animator = UIDynamicAnimator()
     private let signposter = OSSignposter(subsystem: "com.jbrownson.Logihedron", category: "Motion")
     private var glideInterval: OSSignpostIntervalState?
-    private var glide: (item: ScrollItem, behavior: UIDynamicItemBehavior)?
+    private var glide: ShellGlide?
     private(set) var lastReport: String?
     private var owner: SpatialEventCollection.Event.ID?
     private var hand = 0
@@ -133,53 +42,33 @@ import os
         }
     }
 
-    private func startGlide(_ flick: ShellFlick, on shell: ModelEntity) {
-        let point = ScrollItem(flick: flick, animator: animator)
-        let behavior = UIDynamicItemBehavior(items: [point])
-        behavior.allowsRotation = false
-        // Convert the scroll view's per-millisecond velocity multiplier
-        // into a per-second resistance for UIKit Dynamics.
-        behavior.resistance = -1000 * log(UIScrollView.DecelerationRate.normal.rawValue)
-        behavior.addLinearVelocity(CGPoint(x: flick.speed, y: 0), for: point)
-        glide = (point, behavior)
+    private func startGlide(_ flick: ShellFlick, on shell: ModelEntity, mode: GlideMode) {
+        guard let motion = ShellGlide(flick: flick, shell: shell, mode: mode) else { return }
+        glide = motion
         glideInterval = signposter.beginInterval("Shell glide")
-        animator.addBehavior(behavior)
         shell.components.set(GlideComponent(controller: self))
     }
 
     func displayGlide(interval: TimeInterval) {
-        guard let (item, behavior) = glide, let shell = renderer?.shell else { return }
-        let running = animator.isRunning
-        let speed = behavior.linearVelocity(for: item).x
-        let offset = item.display.offset(frameInterval: interval, sampleTime: item.sampleTime,
-                                         travel: item.center.x, speed: speed,
-                                         running: running)
-        let rotation = item.flick.orientation(travel: offset)
-        shell.orientation = rotation
-        #if DEBUG
-        item.trace.record(now: CACurrentMediaTime(), interval: interval, sample: item.sample,
-                          sampleTime: item.sampleTime, raw: item.center.x, visible: offset, rotation: rotation, speed: speed)
-        #endif
-        item.stats.record(interval: interval, sample: item.sample, offset: offset)
-        if !running { stopGlide() }
+        guard let glide else { return }
+        if !glide.frame(interval: interval) { stopGlide() }
     }
 
     @discardableResult func stopGlide() -> Bool {
-        guard let (item, _) = glide else { return false }
-        let moving = animator.isRunning
+        guard let motion = glide else { return false }
         renderer?.shell.components.remove(GlideComponent.self)
-        animator.removeAllBehaviors()
+        let moving = motion.stop()
         glide = nil
         if let glideInterval {
             signposter.endInterval("Shell glide", glideInterval)
             self.glideInterval = nil
         }
         #if DEBUG
-        Task.detached(priority: .utility) { [trace = item.trace] in
+        Task.detached(priority: .utility) { [trace = motion.trace] in
             if let summary = trace.summary() { print(summary) }
         }
         #endif
-        if let report = item.stats.report {
+        if let report = motion.stats.report {
             lastReport = report
             print("Logihedron glide – " + report)
         }
@@ -194,7 +83,7 @@ import os
         return renderer.tap(point, hand: hand)
     }
 
-    func turn(_ value: EntityTargetValue<DragGesture.Value>, ended: Bool, momentum: Bool) {
+    func turn(_ value: EntityTargetValue<DragGesture.Value>, ended: Bool, mode: GlideMode) {
         guard let renderer else { return }
         let shell = renderer.shell
         if drag == nil {
@@ -209,7 +98,7 @@ import os
         guard ended else { return }
         self.drag = nil
         caught = false
-        guard momentum else { return }
+        guard mode != .off else { return }
         let predicted = value.convert(value.predictedEndTranslation3D, from: .local, to: .scene)
         let remaining = value.predictedEndTranslation3D.vector - value.translation3D.vector
         let planar = CGSize(width: value.predictedEndTranslation.width - value.translation.width,
@@ -217,7 +106,7 @@ import os
         if let flick = ShellFlick(drag: drag, release: delta, prediction: predicted,
                                   projectedPoints: CGFloat(simd_length(remaining)),
                                   planarProjection: planar, velocity: value.velocity) {
-            startGlide(flick, on: shell)
+            startGlide(flick, on: shell, mode: mode)
         }
     }
 
@@ -255,8 +144,8 @@ struct PuzzleSpace: View {
         .gesture(
             DragGesture().targetedToAnyEntity()
                 .updating($dragging) { _, active, _ in active = true }
-                .onChanged { controller.turn($0, ended: false, momentum: game.momentum) }
-                .onEnded { controller.turn($0, ended: true, momentum: game.momentum) }
+                .onChanged { controller.turn($0, ended: false, mode: game.glideMode) }
+                .onEnded { controller.turn($0, ended: true, mode: game.glideMode) }
                 .exclusively(before: SpatialTapGesture().targetedToAnyEntity().onEnded {
                     if controller.tap($0) { Task { await exit() } }
                 })
@@ -285,4 +174,3 @@ struct PuzzleSpace: View {
         await dismissSpace()
     }
 }
-#endif
