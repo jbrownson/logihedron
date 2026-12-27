@@ -4,6 +4,8 @@ A spatial logic puzzle for desktop, Vision Pro and Quest 3. The three headset bo
 
 [Play Logihedron](https://jbrownson.github.io/logihedron/)
 
+The [native Vision Pro prototype](Native/) uses Metal and Compositor Services. It includes the three headset boards, adjustable drag sensitivity and glide, and separate on-device saves. The browser version below is still available for comparison and for Quest.
+
 ## Play
 
 Each number counts **lit faces sharing an edge with it**. Numbered faces never light up. Click a number to inspect its neighbors. Start with a zero. All their blank neighbors must stay dark. If a clue needs three more lights and has three blanks left, all three must light up.

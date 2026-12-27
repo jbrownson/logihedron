@@ -1,0 +1,83 @@
+// !$*UTF8*$!
+{
+ archiveVersion = 1; classes = {}; objectVersion = 56;
+ objects = {
+  00000000000000000000000D = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
+  000000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logihedron.swift; sourceTree = "<group>"; };
+  000000000000000000000028 = { isa = PBXBuildFile; fileRef = 000000000000000000000014; };
+  000000000000000000000015 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Board.swift; sourceTree = "<group>"; };
+  000000000000000000000029 = { isa = PBXBuildFile; fileRef = 000000000000000000000015; };
+  000000000000000000000016 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Interaction.swift; sourceTree = "<group>"; };
+  00000000000000000000002A = { isa = PBXBuildFile; fileRef = 000000000000000000000016; };
+  000000000000000000000017 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Renderer.swift; sourceTree = "<group>"; };
+  00000000000000000000002B = { isa = PBXBuildFile; fileRef = 000000000000000000000017; };
+  000000000000000000000018 = { isa = PBXFileReference; lastKnownFileType = sourcecode.metal; path = Shell.metal; sourceTree = "<group>"; };
+  00000000000000000000002C = { isa = PBXBuildFile; fileRef = 000000000000000000000018; };
+  000000000000000000000019 = { isa = PBXFileReference; lastKnownFileType = text.json; path = Boards.json; sourceTree = "<group>"; };
+  00000000000000000000002D = { isa = PBXBuildFile; fileRef = 000000000000000000000019; };
+  00000000000000000000001A = { isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Info.plist; sourceTree = "<group>"; };
+  00000000000000000000001B = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = Motion.h; sourceTree = "<group>"; };
+  00000000000000000000001C = { isa = PBXFileReference; lastKnownFileType = sourcecode.c.c; path = Motion.c; sourceTree = "<group>"; };
+  000000000000000000000030 = { isa = PBXBuildFile; fileRef = 00000000000000000000001C; };
+  00000000000000000000000C = { isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = Logihedron.app; sourceTree = BUILT_PRODUCTS_DIR; };
+  000000000000000000000002 = { isa = PBXGroup; children = (00000000000000000000000D, 000000000000000000000003, 000000000000000000000004, 000000000000000000000005, );  sourceTree = "<group>"; };
+  000000000000000000000003 = { isa = PBXGroup; children = (000000000000000000000014, 000000000000000000000015, 000000000000000000000016, 000000000000000000000017, 000000000000000000000018, 000000000000000000000019, 00000000000000000000001A, ); path = App; sourceTree = "<group>"; };
+  000000000000000000000004 = { isa = PBXGroup; children = (00000000000000000000001B, 00000000000000000000001C, ); path = Core; sourceTree = "<group>"; };
+  000000000000000000000005 = { isa = PBXGroup; children = (00000000000000000000000C, ); name = Products; sourceTree = "<group>"; };
+  000000000000000000000006 = { isa = PBXSourcesBuildPhase; buildActionMask = 2147483647; files = (000000000000000000000028, 000000000000000000000029, 00000000000000000000002A, 00000000000000000000002B, 00000000000000000000002C, 000000000000000000000030, ); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000007 = { isa = PBXResourcesBuildPhase; buildActionMask = 2147483647; files = (00000000000000000000002D, ); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000008 = { isa = PBXFrameworksBuildPhase; buildActionMask = 2147483647; files = (); runOnlyForDeploymentPostprocessing = 0; };
+  000000000000000000000009 = { isa = PBXNativeTarget; buildConfigurationList = 00000000000000000000000B; buildPhases = (000000000000000000000006, 000000000000000000000008, 000000000000000000000007, ); buildRules = (); dependencies = (); name = Logihedron; productName = Logihedron; productReference = 00000000000000000000000C; productType = "com.apple.product-type.application"; };
+  000000000000000000000001 = { isa = PBXProject; attributes = { BuildIndependentTargetsInParallel = YES; }; buildConfigurationList = 00000000000000000000000A; compatibilityVersion = "Xcode 14.0"; developmentRegion = en; knownRegions = (en, Base, ); mainGroup = 000000000000000000000002; productRefGroup = 000000000000000000000005; projectDirPath = ""; projectRoot = ""; targets = (000000000000000000000009, ); };
+  00000000000000000000000A = { isa = XCConfigurationList; buildConfigurations = (00000000000000000000003C, 00000000000000000000003D, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  00000000000000000000000B = { isa = XCConfigurationList; buildConfigurations = (00000000000000000000003E, 00000000000000000000003F, ); defaultConfigurationIsVisible = 0; defaultConfigurationName = Release; };
+  00000000000000000000003C = { isa = XCBuildConfiguration; buildSettings = {
+    SDKROOT = xros;
+    XROS_DEPLOYMENT_TARGET = 2.0;
+    SUPPORTED_PLATFORMS = "xros xrsimulator";
+    CLANG_ENABLE_MODULES = YES;
+    CLANG_ENABLE_OBJC_ARC = YES;
+    GCC_C_LANGUAGE_STANDARD = c11;
+    SWIFT_VERSION = 5.0;
+    SWIFT_OPTIMIZATION_LEVEL = "-O";
+    MTL_ENABLE_DEBUG_INFO = NO;
+    ONLY_ACTIVE_ARCH = YES; DEBUG_INFORMATION_FORMAT = dwarf; SWIFT_ACTIVE_COMPILATION_CONDITIONS = DEBUG;
+  }; name = Debug; };
+  00000000000000000000003E = { isa = XCBuildConfiguration; baseConfigurationReference = 00000000000000000000000D; buildSettings = {
+    PRODUCT_BUNDLE_IDENTIFIER = com.jbrownson.Logihedron;
+    PRODUCT_NAME = "$(TARGET_NAME)";
+    TARGETED_DEVICE_FAMILY = 7;
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_FILE = App/Info.plist;
+    CURRENT_PROJECT_VERSION = 1;
+    MARKETING_VERSION = 0.1;
+    SWIFT_OBJC_BRIDGING_HEADER = Core/Motion.h;
+    LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+  }; name = Debug; };
+  00000000000000000000003D = { isa = XCBuildConfiguration; buildSettings = {
+    SDKROOT = xros;
+    XROS_DEPLOYMENT_TARGET = 2.0;
+    SUPPORTED_PLATFORMS = "xros xrsimulator";
+    CLANG_ENABLE_MODULES = YES;
+    CLANG_ENABLE_OBJC_ARC = YES;
+    GCC_C_LANGUAGE_STANDARD = c11;
+    SWIFT_VERSION = 5.0;
+    SWIFT_OPTIMIZATION_LEVEL = "-O";
+    MTL_ENABLE_DEBUG_INFO = NO;
+  }; name = Release; };
+  00000000000000000000003F = { isa = XCBuildConfiguration; baseConfigurationReference = 00000000000000000000000D; buildSettings = {
+    PRODUCT_BUNDLE_IDENTIFIER = com.jbrownson.Logihedron;
+    PRODUCT_NAME = "$(TARGET_NAME)";
+    TARGETED_DEVICE_FAMILY = 7;
+    CODE_SIGN_STYLE = Automatic;
+    GENERATE_INFOPLIST_FILE = YES;
+    INFOPLIST_FILE = App/Info.plist;
+    CURRENT_PROJECT_VERSION = 1;
+    MARKETING_VERSION = 0.1;
+    SWIFT_OBJC_BRIDGING_HEADER = Core/Motion.h;
+    LD_RUNPATH_SEARCH_PATHS = "$(inherited) @executable_path/Frameworks";
+  }; name = Release; };
+ };
+ rootObject = 000000000000000000000001;
+}
