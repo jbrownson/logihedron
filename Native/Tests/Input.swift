@@ -1,8 +1,42 @@
+import CoreGraphics
 import Foundation
 import simd
 
 @main struct InputTests {
+    static func checkFlicks() {
+        let drag = ShellDrag(base: ShellDrag.initialOrientation, contact: [0, 0, -3])
+        let release = V3(0.17, -0.09, 0)
+        let held = drag.orientation(translation: release)
+        // A slow and a fast release in the same direction. Supply offsets
+        // to the adapter directly, leaving the time evolution to UIKit.
+        for points: CGFloat in [20, 350] {
+            let step = V3(0.0006, 0.0008, 0)
+            let flick = ShellFlick(drag: drag, release: release, prediction: release + step * Float(points),
+                                   projectedPoints: points,
+                                   planarProjection: CGSize(width: 0.6 * points, height: 0.8 * points),
+                                   velocity: CGSize(width: 2.4 * points, height: 3.2 * points))!
+            assert(abs(flick.speed - 4 * points) < 0.001)
+            assert(simd_distance(flick.orientation(travel: 0).vector, held.vector) < 1e-6)
+            for offset in [points / 3, points, points * 2] {
+                let expected = drag.orientation(translation: release + step * Float(offset))
+                assert(simd_distance(flick.orientation(travel: offset).vector, expected.vector) < 1e-5)
+            }
+        }
+        assert(ShellFlick(drag: drag, release: release, prediction: release,
+                          projectedPoints: 0, planarProjection: .zero, velocity: .zero) == nil)
+        assert(ShellFlick(drag: drag, release: release, prediction: release + V3(0,0,1),
+                          projectedPoints: 100, planarProjection: .zero, velocity: .zero) == nil)
+        let side = ShellDrag(base: drag.base, contact: [3, 0, 0])
+        let depth = ShellFlick(drag: side, release: .zero, prediction: [0, 0, -0.1],
+                               projectedPoints: 100, planarProjection: .zero, velocity: .zero)!
+        assert(depth.speed == 400)
+        assert(simd_distance(depth.orientation(travel: 200).vector,
+                             side.orientation(translation: [0, 0, -0.2]).vector) < 1e-6)
+        print("Verified slow, fast, stationary and depth-only release handoffs")
+    }
+
     static func main() throws {
+        checkFlicks()
         let suite = "LogihedronInput-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

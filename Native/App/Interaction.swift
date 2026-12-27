@@ -21,14 +21,65 @@ struct ShellDrag {
     }
 }
 
+// UIKit moves a point along the flick direction. Extend the same drag
+// through that distance so even an off-axis release starts at the held pose.
+struct ShellFlick {
+    let drag: ShellDrag
+    let release: V3
+    let displacementPerPoint: V3
+    let speed: CGFloat
+
+    init?(drag: ShellDrag, release: V3, prediction: V3, projectedPoints: CGFloat,
+          planarProjection: CGSize, velocity: CGSize) {
+        let displacement = prediction - release
+        let tangent = simd_cross(drag.contact, displacement)
+        guard projectedPoints.isFinite, projectedPoints > 0,
+              simd_length_squared(tangent).isFinite, simd_length_squared(tangent) > 1e-12 else { return nil }
+
+        // SwiftUI exposes velocity in 2D and predicted travel in 3D. Use
+        // their shared XY projection to get points/second along the full ray.
+        // For depth-only flicks use the SDK's DragGesture.Value.velocity
+        // conversion (four times the remaining projected displacement).
+        let xy = hypot(planarProjection.width, planarProjection.height)
+        let factor = xy > 1e-6 ? hypot(velocity.width, velocity.height) / xy : 4
+        speed = projectedPoints * factor
+        guard speed.isFinite, speed > 0 else { return nil }
+        self.drag = drag
+        self.release = release
+        displacementPerPoint = displacement / Float(projectedPoints)
+    }
+
+    func orientation(travel: CGFloat) -> simd_quatf {
+        drag.orientation(translation: release + displacementPerPoint * Float(travel))
+    }
+}
+
 #if os(visionOS)
 import SwiftUI
 import RealityKit
+import UIKit
+
+// No view or timer is needed. UIKit owns the integration and rest decision.
+@MainActor private final class ScrollItem: NSObject, UIDynamicItem {
+    let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
+    var transform = CGAffineTransform.identity
+    var center = CGPoint.zero {
+        didSet { shell?.orientation = flick.orientation(travel: center.x) }
+    }
+    weak var shell: ModelEntity?
+    let flick: ShellFlick
+
+    init(shell: ModelEntity, flick: ShellFlick) {
+        self.shell = shell
+        self.flick = flick
+    }
+}
 
 @MainActor final class PuzzleController: ObservableObject {
     private(set) var renderer: Renderer?
     private var drag: ShellDrag?
-    private var glide: AnimationPlaybackController?
+    private let animator = UIDynamicAnimator()
+    private var item: ScrollItem?
     private var owner: SpatialEventCollection.Event.ID?
     private var hand = 0
     private var caught = false
@@ -62,14 +113,25 @@ import RealityKit
         }
     }
 
-    @discardableResult private func stopGlide() -> Bool {
-        guard let glide, let entity = renderer?.shell else { return false }
-        self.glide = nil
-        guard !glide.isComplete else { return false }
-        let visible = entity.orientation
-        glide.stop()
-        entity.orientation = visible
-        return true
+    private func startGlide(_ flick: ShellFlick, on shell: ModelEntity) {
+        let point = ScrollItem(shell: shell, flick: flick)
+        let behavior = UIDynamicItemBehavior(items: [point])
+        behavior.allowsRotation = false
+        // Convert the scroll view's per-millisecond velocity multiplier
+        // into a per-second resistance for UIKit Dynamics.
+        behavior.resistance = -1000 * log(UIScrollView.DecelerationRate.normal.rawValue)
+        behavior.addLinearVelocity(CGPoint(x: flick.speed, y: 0), for: point)
+        item = point
+        animator.addBehavior(behavior)
+    }
+
+    @discardableResult func stopGlide() -> Bool {
+        guard let item else { return false }
+        let moving = animator.isRunning
+        item.shell = nil
+        animator.removeAllBehaviors()
+        self.item = nil
+        return moving
     }
 
     func tap(_ value: EntityTargetValue<SpatialTapGesture.Value>) -> Bool {
@@ -97,10 +159,13 @@ import RealityKit
         caught = false
         guard momentum else { return }
         let predicted = value.convert(value.predictedEndTranslation3D, from: .local, to: .scene)
-        var target = shell.transform
-        target.rotation = drag.orientation(translation: predicted)
-        if simd_angle(target.rotation * shell.orientation.inverse) > 0.0001 {
-            glide = shell.move(to: target, relativeTo: shell.parent, duration: 0.4, timingFunction: .easeOut)
+        let remaining = value.predictedEndTranslation3D.vector - value.translation3D.vector
+        let planar = CGSize(width: value.predictedEndTranslation.width - value.translation.width,
+                            height: value.predictedEndTranslation.height - value.translation.height)
+        if let flick = ShellFlick(drag: drag, release: delta, prediction: predicted,
+                                  projectedPoints: CGFloat(simd_length(remaining)),
+                                  planarProjection: planar, velocity: value.velocity) {
+            startGlide(flick, on: shell)
         }
     }
 
@@ -152,7 +217,10 @@ struct PuzzleSpace: View {
         .onChange(of: dragging) { _, active in
             if !active { controller.cancelDrag() }
         }
-        .onDisappear { returnHome() }
+        .onDisappear {
+            controller.stopGlide()
+            returnHome()
+        }
     }
 
     private func returnHome() {

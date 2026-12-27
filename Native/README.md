@@ -18,7 +18,9 @@ Each dot stands for one lit neighbor sharing an edge with the clue. A hollow rin
 
 SwiftUI recognizes a drag or a spatial tap on a stationary RealityKit hit surface that spans the seams between cells. A simultaneous spatial event supplies the pinching hand, press highlight and early catch. The gesture recognizers decide whether to rotate or edit.
 
-The app converts SwiftUI’s 3D drag translation into arc length on a shell with a three-meter radius. On release, SwiftUI’s predicted translation sets the destination. RealityKit animates the remaining rotation with a 0.4-second ease-out. This timing is an app choice. There is no custom velocity estimator or per-frame drag filter.
+The app converts SwiftUI’s 3D drag translation into arc length on a shell with a three-meter radius. On release, the app uses SwiftUI’s velocity and 3D prediction to hand the flick to UIKit Dynamics. A dynamic item travels along the flick direction. Its displacement drives the same rotation as the drag. UIKit determines when it comes to rest. A new pinch detaches the item and keeps the visible orientation.
+
+The resistance uses the normal scroll view deceleration rate as a reference. The board is a RealityKit mesh, so its glide can feel different from a scroll view. To compare on device, try a short slow sweep, a fast flick, then a flick followed by a catch. Check that faster flicks coast longer and that the catch leaves the selected cell unchanged.
 
 RealityKit renders one rotating mesh. Metal prepares a texture atlas of the face designs at startup. Edits change the texture coordinates for the affected visual states. The app includes all three generated boards and runs offline.
 
