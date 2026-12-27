@@ -63,14 +63,26 @@ import UIKit
 @MainActor private final class ScrollItem: NSObject, UIDynamicItem {
     let bounds = CGRect(x: 0, y: 0, width: 1, height: 1)
     var transform = CGAffineTransform.identity
+    private weak var animator: UIDynamicAnimator?
+    private(set) var sample = 0
+    private(set) var sampleTime: TimeInterval
     var center = CGPoint.zero {
-        didSet { shell?.orientation = flick.orientation(travel: center.x) }
+        didSet {
+            // Timestamp the position when UIKit delivers it, not when a
+            // RealityKit frame happens to read it.
+            if center.x != oldValue.x, let animator {
+                sample += 1
+                sampleTime = animator.elapsedTime
+            }
+        }
     }
-    weak var shell: ModelEntity?
+    var display = GlideDisplay()
+    var stats = GlideStats()
     let flick: ShellFlick
 
-    init(shell: ModelEntity, flick: ShellFlick) {
-        self.shell = shell
+    init(flick: ShellFlick, animator: UIDynamicAnimator) {
+        self.animator = animator
+        sampleTime = animator.elapsedTime
         self.flick = flick
     }
 }
@@ -79,7 +91,8 @@ import UIKit
     private(set) var renderer: Renderer?
     private var drag: ShellDrag?
     private let animator = UIDynamicAnimator()
-    private var item: ScrollItem?
+    private var glide: (item: ScrollItem, behavior: UIDynamicItemBehavior)?
+    private(set) var lastReport: String?
     private var owner: SpatialEventCollection.Event.ID?
     private var hand = 0
     private var caught = false
@@ -114,23 +127,39 @@ import UIKit
     }
 
     private func startGlide(_ flick: ShellFlick, on shell: ModelEntity) {
-        let point = ScrollItem(shell: shell, flick: flick)
+        let point = ScrollItem(flick: flick, animator: animator)
         let behavior = UIDynamicItemBehavior(items: [point])
         behavior.allowsRotation = false
         // Convert the scroll view's per-millisecond velocity multiplier
         // into a per-second resistance for UIKit Dynamics.
         behavior.resistance = -1000 * log(UIScrollView.DecelerationRate.normal.rawValue)
         behavior.addLinearVelocity(CGPoint(x: flick.speed, y: 0), for: point)
-        item = point
+        glide = (point, behavior)
         animator.addBehavior(behavior)
+        shell.components.set(GlideComponent(controller: self))
+    }
+
+    func displayGlide(interval: TimeInterval) {
+        guard let (item, behavior) = glide, let shell = renderer?.shell else { return }
+        let running = animator.isRunning
+        let offset = item.display.offset(frameInterval: interval, sampleTime: item.sampleTime,
+                                         travel: item.center.x, speed: behavior.linearVelocity(for: item).x,
+                                         running: running)
+        shell.orientation = item.flick.orientation(travel: offset)
+        item.stats.record(interval: interval, sample: item.sample, offset: offset)
+        if !running { stopGlide() }
     }
 
     @discardableResult func stopGlide() -> Bool {
-        guard let item else { return false }
+        guard let (item, _) = glide else { return false }
         let moving = animator.isRunning
-        item.shell = nil
+        renderer?.shell.components.remove(GlideComponent.self)
         animator.removeAllBehaviors()
-        self.item = nil
+        glide = nil
+        if let report = item.stats.report {
+            lastReport = report
+            print("Logihedron glide – " + report)
+        }
         return moving
     }
 
@@ -217,14 +246,13 @@ struct PuzzleSpace: View {
         .onChange(of: dragging) { _, active in
             if !active { controller.cancelDrag() }
         }
-        .onDisappear {
-            controller.stopGlide()
-            returnHome()
-        }
+        .onDisappear { returnHome() }
     }
 
     private func returnHome() {
         guard game.running else { return }
+        controller.stopGlide()
+        game.glideReport = controller.lastReport
         game.running = false
         openWindow(id: "home")
     }

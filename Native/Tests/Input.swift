@@ -35,8 +35,52 @@ import simd
         print("Verified slow, fast, stationary and depth-only release handoffs")
     }
 
+    static func checkPacing() {
+        // A synthetic slowing trajectory, sampled by a 60 Hz source.
+        // Compare displaying positions verbatim with rendering between samples.
+        for hz in [60, 90, 96, 120] {
+            var display = GlideDisplay()
+            var stats = GlideStats()
+            var previous = 0.0
+            var previousSample = -1
+            var rawRepeats = 0
+            let frame = 1.0 / Double(hz)
+            for i in 0...hz {
+                let sample = i * 60 / hz
+                if sample == previousSample { rawRepeats += 1 }
+                previousSample = sample
+                let t = Double(sample) / 60
+                let position = 500 * (1 - exp(-2 * t))
+                let speed = 1000 * exp(-2 * t)
+                let offset = display.offset(frameInterval: frame, sampleTime: t, travel: position,
+                                            speed: speed, running: true)
+                stats.record(interval: frame, sample: sample, offset: offset)
+                if i > 0 {
+                    let expected = 500 * (exp(-2 * frame * Double(i-1)) - exp(-2 * frame * Double(i)))
+                    assert(abs((offset - previous) / expected - 1) < 0.04)
+                }
+                previous = offset
+            }
+            assert(stats.frames == hz && stats.samples == 60 && stats.repeated == 0)
+            assert(stats.report != nil && abs(stats.longest - frame) < 1e-6)
+            print("Synthetic 60 Hz coast at", hz, "Hz – repeats before", rawRepeats, "after", stats.repeated)
+        }
+
+        var display = GlideDisplay()
+        var stats = GlideStats()
+        var last = 0.0
+        for dt in [0.01, 0.01, 0.01, 0.01, 0.1] {
+            last = display.offset(frameInterval: dt, sampleTime: 0, travel: 10, speed: 100, running: true)
+            stats.record(interval: dt, sample: 1, offset: last)
+        }
+        assert(last == 12 && stats.repeated == 2 && stats.longest == 0.1)
+        let rest = display.offset(frameInterval: 0.01, sampleTime: 0.2, travel: 13, speed: 0, running: false)
+        assert(rest == 13)
+    }
+
     static func main() throws {
         checkFlicks()
+        checkPacing()
         let suite = "LogihedronInput-" + UUID().uuidString
         let defaults = UserDefaults(suiteName: suite)!
         defer { defaults.removePersistentDomain(forName: suite) }

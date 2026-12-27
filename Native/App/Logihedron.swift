@@ -3,6 +3,11 @@ import SwiftUI
 @main
 struct Logihedron: App {
     @StateObject private var game=GameSession()
+    init() {
+        GlideComponent.registerComponent()
+        GlideSystem.registerSystem()
+    }
+
     var body: some Scene {
         WindowGroup(id:"home") {
             Lobby(game:game)
@@ -21,6 +26,7 @@ struct Logihedron: App {
     @Published var error:String?
     @Published var index=0
     @Published var momentum = true
+    @Published var glideReport: String?
     let sizes=[642,1002,1442]
     func load() throws -> Board {
         guard let url=Bundle.main.url(forResource:"Boards", withExtension:"json") else {throw LaunchFailure.data}
@@ -48,6 +54,12 @@ struct Lobby: View {
             Toggle("Glide after a flick", isOn: $game.momentum)
             Text("Drag to turn the shell. Pinch to catch it. When all the edges glow mint, pinch to finish. Press the Digital Crown to leave early. Progress saves automatically.")
                 .font(.callout).foregroundStyle(.secondary)
+            if let report = game.glideReport {
+                VStack(alignment: .leading, spacing: 4) {
+                    Text("Last glide").font(.callout.bold())
+                    Text(report).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                }
+            }
             if let error=game.error { Text(error).foregroundStyle(.orange) }
             HStack {
                 Button("Reset board"){game.reset=true}

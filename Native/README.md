@@ -6,6 +6,16 @@ Open `Logihedron.xcodeproj` in Xcode with the visionOS SDK and Metal Toolchain i
 
 Look at a face, pinch and drag sideways. With **Glide after a flick** enabled, release mid-sweep to coast. Pause before releasing to stop, or pinch again to catch the board without editing a cell. Turn the switch off for direct drags only.
 
+## Check glide smoothness
+
+After a flick, press the Digital Crown to return to the picker. **Last glide** reports the most recent coast lasting at least a quarter second. The same line appears in the Xcode console.
+
+- **RealityKit** counts scene updates per second. **UIKit** counts changes to the position supplied by UIKit Dynamics per second.
+- **Longest gap** is the largest interval between RealityKit updates during that glide.
+- **Repeats** counts intervals where the displayed travel stayed unchanged. Some can occur near rest.
+
+These are app-side measurements. They cannot establish how many frames the headset actually presented.
+
 ## Solve a board
 
 Each dot stands for one lit neighbor sharing an edge with the clue. A hollow ring means zero. The dots stay fixed to their faces as you turn the shell. Pinch a clue to highlight its neighbors. A red clue has too many lights or too few spaces left.
@@ -21,6 +31,8 @@ SwiftUI recognizes a drag or a spatial tap on a stationary RealityKit hit surfac
 The app converts SwiftUI’s 3D drag translation into arc length on a shell with a three-meter radius. On release, the app uses SwiftUI’s velocity and 3D prediction to hand the flick to UIKit Dynamics. A dynamic item travels along the flick direction. Its displacement drives the same rotation as the drag. UIKit determines when it comes to rest. A new pinch detaches the item and keeps the visible orientation.
 
 The resistance uses the normal scroll view deceleration rate as a reference. The board is a RealityKit mesh, so its glide can feel different from a scroll view. To compare on device, try a short slow sweep, a fast flick, then a flick followed by a catch. Check that faster flicks coast longer and that the catch leaves the selected cell unchanged.
+
+During a glide, a RealityKit system samples the UIKit position and velocity at render time. It can project the visible position up to 20 ms between samples. Catching the shell preserves the visible pose. Direct dragging bypasses this step.
 
 RealityKit renders one rotating mesh. Metal prepares a texture atlas of the face designs at startup. Edits change the texture coordinates for the affected visual states. The app includes all three generated boards and runs offline.
 
