@@ -1,7 +1,8 @@
 import * as T from './three.module.min.js';
-import {puzzle,count,forced,levels} from './puzzle.mjs';
+import {puzzle,count,forced,levels,classicStart,levelName,progressKey as key} from './puzzle.mjs?v=2';
 import {tiles,sky} from './visual.mjs';
-import {enableVR} from './vr.mjs';
+import {Spin} from './spin.mjs';
+import {enableVR} from './vr.mjs?v=2';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -22,11 +23,12 @@ const camera=new T.PerspectiveCamera(42,1,.04,80),scene=new T.Scene(),space=sky(
 const ray=new T.Raycaster(),pointer=new T.Vector2(),front=new T.Vector3(0,0,1);
 let board,mesh,index=0,history=[],mode=1,hover=-1,pinned=-1,advice=[],inside=false,immersive=false,won=false,turnTo=null;
 let timer,drag,dirty=true;
-const key=i=>'logihedron-v1-'+i;
+const spin=new Spin();
 function save(){
- try{localStorage.setItem(key(index),JSON.stringify(board.map(c=>c.state)));localStorage.setItem('logihedron-index',index)}catch{}
+ try{localStorage.setItem(key(index),JSON.stringify(board.map(c=>c.state)));localStorage.setItem('logihedron-board-v2',index)}catch{}
 }
 function load(i,reset=false){
+ spin.stop();
  if(mesh){scene.remove(mesh);mesh.material.dispose();mesh.geometry.dispose()}
  index=(i+levels.length)%levels.length;board=puzzle(index);
  if(!reset)try{
@@ -35,11 +37,11 @@ function load(i,reset=false){
  }catch{}
  mesh=tiles(board);scene.add(mesh);
  // Start with two zero clues in view on the introductory board.
- if(index===0)mesh.quaternion.set(.313937,-.812744,.419597,.254617).normalize();
+ if(index===classicStart)mesh.quaternion.set(.313937,-.812744,.419597,.254617).normalize();
  else mesh.quaternion.setFromEuler(new T.Euler(-.09,-1.35,.08));
  if(inside)mesh.rotateOnWorldAxis(new T.Vector3(0,1,0),Math.PI);
  history=[];hover=pinned=-1;advice=[];turnTo=null;won=false;drag=null;
- $('level').textContent='Puzzle '+String(index+1).padStart(2,'0');
+ $('level').textContent=levelName(index);
  $('cells').textContent=board.length+' faces';
  $('sheet').close();say('');setMode(1);resize();refresh();save();
 }
@@ -87,7 +89,7 @@ function say(message,delay=4200){
  $('message').textContent=message;$('message').hidden=!message||immersive;
  if(message&&delay)timer=setTimeout(()=>say(''),delay);
 }
-function clear(){pinned=-1;advice=[];turnTo=null;say('')}
+function clear(){spin.stop();pinned=-1;advice=[];turnTo=null;say('')}
 function act(c,value){
  if(immersive&&won){load(index+1);return}
  const prior=pinned;clear();
@@ -129,7 +131,7 @@ function setMode(v){
  mode=v;
  $('light').setAttribute('aria-pressed',v===1);$('mark').setAttribute('aria-pressed',v===-1);
  const touch=matchMedia('(pointer:coarse)').matches;
- $('guide').innerHTML=(inside?'Drag to look around':'Drag to rotate')+' <b>·</b> '+(touch?'Tap':'Click')+' to '+(v===1?'light':'mark')+' <b>·</b> '+(touch?'Hold':'Right-click')+' to '+(v===1?'mark':'light');
+ $('guide').innerHTML=(inside?'Drag to look around':'Drag to rotate')+' <b>·</b> '+(touch?'Tap':'Click')+' to '+(v===1?'light':'mark')+' <b>·</b> '+(touch?'Drag and release to spin':'Right-click to '+(v===1?'mark':'light'));
 }
 function switchView(){
  clear();inside=!inside;mesh.rotateOnWorldAxis(new T.Vector3(0,1,0),Math.PI);
@@ -140,7 +142,21 @@ function pick(e){
  pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);
  ray.setFromCamera(pointer,camera);return hit(ray);
 }
+const shell=new T.Sphere(new T.Vector3(),3),pointOnShell=new T.Vector3(),inverse=new T.Quaternion();
 function hit(r){
+ if(inside){
+   // A controller ray only needs the closest cell on the sphere.
+   // Avoid scanning thousands of triangles for each hand on every frame.
+   shell.center.copy(mesh.position);
+   if(!r.ray.intersectSphere(shell,pointOnShell))return null;
+   pointOnShell.sub(shell.center).applyQuaternion(inverse.copy(mesh.quaternion).invert());
+   let best=-Infinity,cell;
+   for(const c of board){
+     const score=c.p.dot(pointOnShell);
+     if(score>best){cell=c;best=score}
+   }
+   return cell;
+ }
  mesh.updateMatrixWorld();
  const a=r.intersectObject(mesh,false)[0];
  if(a)return mesh.cellAt(a.faceIndex);
@@ -154,7 +170,9 @@ canvas.oncontextmenu=e=>e.preventDefault();
 canvas.onpointerdown=e=>{
  if(drag||e.button===1)return;
  canvas.setPointerCapture(e.pointerId);
- drag={x:e.clientX,y:e.clientY,id:e.pointerId,cell:pick(e),opposite:e.button===2||e.ctrlKey,t:performance.now(),start:mesh.quaternion.clone(),vec:ray.ray.direction.clone()};
+ const caught=spin.stop();
+ spin.sample(mesh.quaternion,e.timeStamp??performance.now());
+ drag={caught,x:e.clientX,y:e.clientY,id:e.pointerId,cell:pick(e),opposite:e.button===2||e.ctrlKey,start:mesh.quaternion.clone(),vec:ray.ray.direction.clone()};
  turnTo=null;
 };
 canvas.onpointermove=e=>{
@@ -166,19 +184,22 @@ canvas.onpointermove=e=>{
  if(Math.hypot(dx,dy)<5&&!drag.moved)return;
  dirty=true;drag.moved=true;setHover(-1);canvas.style.cursor='grabbing';
  if(inside){
-   pick(e);mesh.quaternion.setFromUnitVectors(drag.vec,ray.ray.direction).multiply(drag.start);
+   pointer.set(e.clientX/innerWidth*2-1,1-e.clientY/innerHeight*2);ray.setFromCamera(pointer,camera);
+   mesh.quaternion.setFromUnitVectors(drag.vec,ray.ray.direction).multiply(drag.start);
  }else{
    const k=2.35/(space.bg.radius.value*innerHeight);
    mesh.quaternion.setFromAxisAngle(new T.Vector3(dy,dx,0).normalize(),k*Math.hypot(dx,dy)).multiply(drag.start);
  }
+ spin.sample(mesh.quaternion,e.timeStamp??performance.now());
 };
 canvas.onpointerup=e=>{
  if(drag?.id!==e.pointerId)return;
  const d=drag;drag=null;canvas.style.cursor='grab';
- if(!d.moved)act(d.cell,d.opposite||performance.now()-d.t>530?-mode:mode);
+ if(d.moved)spin.release(e.timeStamp??performance.now());
+ else if(!d.caught)act(d.cell,d.opposite?-mode:mode);
  if(e.pointerType==='touch')setHover(-1);
 };
-canvas.onpointercancel=()=>{drag=null};canvas.onpointerleave=()=>setHover(-1);
+canvas.onpointercancel=()=>{drag=null;spin.stop()};canvas.onpointerleave=()=>setHover(-1);
 function modal(title,html,actions=[]){
  $('content').innerHTML='<h2>'+title+'</h2>'+html;
  for(const [label,fn,cls] of actions){
@@ -195,9 +216,10 @@ $('help').onclick=()=>modal('How to play',`
 <p>Each number counts the <strong>lit faces</strong> that share an edge with it. Numbers never light up. Select a number to highlight its neighbors.</p>
 <p>Light a hollow diamond to fill it. Use <strong>Mark</strong> to rule a face out. Select again to clear it. A crystal with an extra outline is fixed.</p>
 <p>Start with a zero. Its neighbors must stay dark. A red clue means too many lights or too few spaces left.</p>
-<p>Drag to rotate. In VR, look and pinch or point and pull the trigger. Hold to mark. Drag to turn the shell.</p>`,[['Got it',()=>{},'primary']]);
+<p>In VR, pinch with your <strong>right hand to light</strong> or your <strong>left to mark</strong>. Use the corresponding trigger on Quest. Repeat to clear. With unidentified hands, select to cycle through light, mark and blank.</p>
+<p>Drag and release to spin. Pinch to stop without changing a face.</p>`,[['Got it',()=>{},'primary']]);
 $('choose').onclick=()=>modal('Puzzles','',[
- ...levels.map((n,i)=>['Puzzle '+String(i+1).padStart(2,'0')+'  ·  '+(10*n*n+2)+' faces',()=>load(i),i===index?'current':'']),
+ ...levels.map((n,i)=>[levelName(i)+'  ·  '+(10*n*n+2)+' faces',()=>load(i),i===index?'current':'']),
  ['Restart this puzzle',()=>modal('Restart puzzle?','<p>This clears your lights and marks on this board.</p>',[['Restart',()=>load(index,true),'primary'],['Cancel',()=>{}]])]
 ]);
 $('close').onclick=()=>$('sheet').close();
@@ -214,15 +236,16 @@ window.onkeydown=e=>{
  if(action){e.preventDefault();action()}
 };
 window.addEventListener('resize',resize);
-let initial=0;try{initial=Number(localStorage.getItem('logihedron-index'))||0}catch{}
+let initial=0;try{initial=Number(localStorage.getItem('logihedron-board-v2'))||0}catch{}
 load(levels[initial]?initial:0);
-const vr=enableVR({renderer,scene,camera,hit,act,setHover,modal,button:$('vr'),mesh:()=>mesh,won:()=>won,
+const vr=enableVR({renderer,scene,spin,hit,act,setHover,modal,button:$('vr'),mesh:()=>mesh,won:()=>won,
  enter(){ const outside=!inside;if(outside)switchView();immersive=true;camera.clearViewOffset();camera.position.set(0,0,0);camera.updateProjectionMatrix();clear();setHover(-1);return outside },
- exit(outside){immersive=false;mesh.position.set(0,0,0);camera.quaternion.identity();if(outside)switchView();else resize();setHover(-1);if(won)complete()}
+ exit(outside){spin.stop();immersive=false;mesh.position.set(0,0,0);camera.quaternion.identity();if(outside)switchView();else resize();setHover(-1);if(won)complete()}
 });
 let last=0;
 renderer.setAnimationLoop((t,frame)=>{
  const finishing=!!turnTo;
+ if(spin.advance(mesh.quaternion,(t-last)/1000))dirty=true;
  if(frame)vr(frame,t);
  if(turnTo){
    mesh.quaternion.rotateTowards(turnTo,Math.min(.08,(t-last)/1000)*4.2);
