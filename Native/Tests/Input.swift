@@ -76,6 +76,18 @@ import simd
         assert(last == 12 && stats.repeated == 2 && stats.longest == 0.1)
         let rest = display.offset(frameInterval: 0.01, sampleTime: 0.2, travel: 13, speed: 0, running: false)
         assert(rest == 13)
+
+        // A long scene interval can occur even with no repeated offsets.
+        var gap = GlideStats()
+        for i in 0...162 {
+            let interval = i == 91 ? 11.0 / 90 : 1.0 / 90
+            gap.record(interval: interval, sample: i < 91 ? i : i - 1, offset: CGFloat(i))
+        }
+        let report = gap.report!
+        assert(report.contains("RealityKit 85 Hz") && report.contains("UIKit 84 Hz"))
+        assert(report.contains("122.2 ms") && report.contains("0/162"))
+        assert(report.contains("1.00 s of 1.91 s") && report.contains("UIKit samples in gap 0"))
+        print(report)
     }
 
     static func main() throws {

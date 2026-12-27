@@ -32,6 +32,8 @@ struct GlideStats {
     private(set) var longest: TimeInterval = 0
     private(set) var samples = 0
     private(set) var repeated = 0
+    private var gapStart: TimeInterval = 0
+    private var gapSamples = 0
     private var lastSample: Int?
     private var lastOffset: CGFloat?
 
@@ -43,16 +45,25 @@ struct GlideStats {
         // The first interval includes time before the release.
         guard let lastSample, interval > 0, interval.isFinite else { return }
         frames += 1
+        if interval > longest {
+            longest = interval
+            gapStart = duration
+            gapSamples = sample - lastSample
+        }
         duration += interval
-        longest = max(longest, interval)
         samples += sample - lastSample
         if lastOffset == offset { repeated += 1 }
     }
 
     var report: String? {
         guard duration >= 0.25 else { return nil }
-        return String(format: "RealityKit %.0f Hz  ·  UIKit %.0f Hz  ·  Longest gap %.1f ms  ·  Repeats %d/%d",
+        var text = String(format: "RealityKit %.0f Hz  ·  UIKit %.0f Hz  ·  Longest gap %.1f ms  ·  Repeats %d/%d",
                       Double(frames) / duration, Double(samples) / duration, longest * 1000, repeated, frames)
+        if longest >= 0.020 {
+            text += String(format: "\nGap start %.2f s of %.2f s  ·  UIKit samples in gap %d",
+                           gapStart, duration, gapSamples)
+        }
+        return text
     }
 }
 

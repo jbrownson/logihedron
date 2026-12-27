@@ -8,10 +8,10 @@ Look at a face, pinch and drag sideways. With **Glide after a flick** enabled, r
 
 ## Check glide smoothness
 
-After a flick, press the Digital Crown to return to the picker. **Last glide** reports the most recent coast lasting at least a quarter second. The same line appears in the Xcode console.
+After a flick, press the Digital Crown to return to the picker. **Last glide** reports the most recent coast lasting at least a quarter second. Pinch anywhere on **Last glide** to copy the report, then paste it into chat. The same report appears in the Xcode console.
 
 - **RealityKit** counts scene updates per second. **UIKit** counts changes to the position supplied by UIKit Dynamics per second.
-- **Longest gap** is the largest interval between RealityKit updates during that glide.
+- **Longest gap** is the largest interval between RealityKit updates during that glide. For gaps of 20 ms or more, the report includes when the longest gap started and how many UIKit position changes occurred during it.
 - **Repeats** counts intervals where the displayed travel stayed unchanged. Some can occur near rest.
 
 These are app-side measurements. They cannot establish how many frames the headset actually presented.

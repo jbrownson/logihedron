@@ -1,4 +1,5 @@
 import SwiftUI
+import UIKit
 
 @main
 struct Logihedron: App {
@@ -27,7 +28,20 @@ struct Logihedron: App {
     @Published var index=0
     @Published var momentum = true
     @Published var glideReport: String?
+    @Published private(set) var copied = false
+    private var copyReset: Task<Void, Never>?
     let sizes=[642,1002,1442]
+
+    func copyGlide(_ report: String) {
+        UIPasteboard.general.string = report
+        copied = true
+        copyReset?.cancel()
+        copyReset = Task { @MainActor in
+            do { try await Task.sleep(for: .seconds(2)) } catch { return }
+            copied = false
+        }
+    }
+
     func load() throws -> Board {
         guard let url=Bundle.main.url(forResource:"Boards", withExtension:"json") else {throw LaunchFailure.data}
         return try Board(data:Data(contentsOf:url),index:index)
@@ -55,10 +69,29 @@ struct Lobby: View {
             Text("Drag to turn the shell. Pinch to catch it. When all the edges glow mint, pinch to finish. Press the Digital Crown to leave early. Progress saves automatically.")
                 .font(.callout).foregroundStyle(.secondary)
             if let report = game.glideReport {
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Last glide").font(.callout.bold())
-                    Text(report).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                Button {
+                    game.copyGlide(report)
+                } label: {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Last glide").font(.callout.bold())
+                            Spacer()
+                            Label(game.copied ? "Copied" : "Copy",
+                                  systemImage: game.copied ? "checkmark" : "doc.on.doc")
+                                .font(.callout).foregroundStyle(.mint)
+                        }
+                        Text(verbatim: report)
+                            .font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(.vertical, 8)
+                    .contentShape(Rectangle())
                 }
+                .buttonStyle(.bordered)
+                .buttonBorderShape(.roundedRectangle(radius: 20))
+                .accessibilityLabel(game.copied ? "Glide report copied" : "Copy last glide report")
+                .accessibilityValue(Text(verbatim: report))
             }
             if let error=game.error { Text(error).foregroundStyle(.orange) }
             HStack {
