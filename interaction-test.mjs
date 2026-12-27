@@ -16,11 +16,11 @@ Object.assign(globalThis,{document:{
 },window:globalThis,isSecureContext:true,matchMedia:()=>({matches:false}),
  innerWidth:1280,innerHeight:800,devicePixelRatio:1,addEventListener(){},
  localStorage:{setItem:(k,v)=>memory.set(k,String(v)),getItem:k=>memory.get(k)??null}});
-let frame,scene,camera;
+let frame,scene,camera,fakeRenderer;
 const renderer=class {
  xr={setReferenceSpaceType(){},setSession:async()=>{},getReferenceSpace:()=>({})};
  setPixelRatio(){} getPixelRatio(){return 1} setSize(){}
- setAnimationLoop(f){frame=f}
+ setAnimationLoop(f){frame=f;fakeRenderer=this}
  render(s,c){scene=s;camera=c;c.updateMatrixWorld();s.updateMatrixWorld()}
 };
 globalThis.TestThree={...Three,WebGLRenderer:renderer};
@@ -110,3 +110,49 @@ const stopped=mesh.quaternion.clone();tick();tick();
 assert.ok(stopped.angleTo(mesh.quaternion)<.00001);
 listeners.end();draw();
 console.log('Handed pinches, long selections, one-pointer cycle, controller, coast, catch and stationary release passed.');
+
+// Exercise launch from the outside view too. A rejected request should
+// leave the current board untouched and the next user gesture can retry.
+ui.view.onclick();
+const saved=memory.get(progressKey(0));
+const oldWarn=console.warn, warnings=[];
+console.warn=(...info)=>warnings.push(info);
+navigator.xr.requestSession=async()=>{throw new DOMException('Access <blocked>','SecurityError')};
+await ui.vr.onclick();
+assert.match(ui.content.innerHTML,/Session request.*SecurityError.*&lt;blocked&gt;/);
+assert.ok(!ui.vr.disabled);
+assert.match(ui.view.innerHTML,/Go inside/);
+let requests=0,resolveRequest;
+navigator.xr.requestSession=(...args)=>{
+ assert.deepEqual(args,['immersive-vr']);requests++;
+ return new Promise(resolve=>{resolveRequest=resolve});
+};
+buttons.at(-2).onclick();
+await ui.vr.onclick();
+assert.equal(requests,1);
+assert.ok(ui.vr.disabled);
+resolveRequest(session);
+await new Promise(resolve=>setImmediate(resolve));
+assert.match(ui.view.innerHTML,/Go outside/);
+await ui.vr.onclick();
+assert.equal(requests,1);
+listeners.end();
+assert.match(ui.view.innerHTML,/Go inside/);
+let closed=0;
+session.end=async()=>{closed++;listeners.end()};
+navigator.xr.requestSession=async()=>session;
+const attach=fakeRenderer.xr.setSession;
+fakeRenderer.xr.setSession=async()=>{throw new Error('layer rejected')};
+await ui.vr.onclick();
+assert.equal(closed,1);
+assert.match(ui.content.innerHTML,/Headset display.*layer rejected/);
+assert.match(ui.view.innerHTML,/Go inside/);
+assert.equal(warnings.length,2);
+console.warn=oldWarn;
+ui.sheet.close();
+fakeRenderer.xr.setSession=attach;
+await ui.vr.onclick();
+assert.match(ui.view.innerHTML,/Go outside/);
+listeners.end();
+assert.equal(memory.get(progressKey(0)),saved);
+console.log('VR rejection, retry, duplicate activation, display failure and re-entry passed.');

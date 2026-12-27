@@ -2,7 +2,7 @@ import * as T from './three.module.min.js';
 import {puzzle,count,forced,levels,classicStart,levelName,progressKey as key} from './puzzle.mjs?v=2';
 import {tiles,sky} from './visual.mjs';
 import {Spin} from './spin.mjs';
-import {enableVR} from './vr.mjs?v=2';
+import {enableVR} from './vr.mjs?v=3';
 
 const $=id=>document.getElementById(id);
 const icons={
@@ -239,7 +239,21 @@ window.addEventListener('resize',resize);
 let initial=0;try{initial=Number(localStorage.getItem('logihedron-board-v2'))||0}catch{}
 load(levels[initial]?initial:0);
 const vr=enableVR({renderer,scene,spin,hit,act,setHover,modal,button:$('vr'),mesh:()=>mesh,won:()=>won,
- enter(){ const outside=!inside;if(outside)switchView();immersive=true;camera.clearViewOffset();camera.position.set(0,0,0);camera.updateProjectionMatrix();clear();setHover(-1);return outside },
+ enter(){
+   const outside=!inside;
+   // The XR renderer now owns the framebuffer. Don't resize it to the
+   // browser window while switching from the globe to the interior.
+   immersive=true;
+   try{
+     if(outside)switchView();
+     camera.clearViewOffset();camera.position.set(0,0,0);camera.updateProjectionMatrix();
+     clear();setHover(-1);return outside;
+   }catch(err){
+     immersive=false;
+     if(outside&&inside)switchView();else resize();
+     throw err;
+   }
+ },
  exit(outside){spin.stop();immersive=false;mesh.position.set(0,0,0);camera.quaternion.identity();if(outside)switchView();else resize();setHover(-1);if(won)complete()}
 });
 let last=0;
