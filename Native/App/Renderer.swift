@@ -28,7 +28,7 @@ private struct Uniforms {
 enum LaunchFailure: String, LocalizedError {
     case data="The puzzle data is missing."
     case gpu="Metal could not prepare the board."
-    case digits="Metal could not prepare the clue numbers."
+    case clues="Metal could not prepare the clue dots."
     case tracking="Vision Pro could not start head tracking."
     var errorDescription: String? { rawValue }
 }
@@ -81,8 +81,8 @@ final class Renderer: @unchecked Sendable {
         z.depthCompareFunction = .greater
         guard let depth=device.makeDepthStencilState(descriptor:z) else {throw LaunchFailure.gpu}
         self.depth=depth
-        guard let digits=DigitAtlas.makeTexture(queue:queue) else {throw LaunchFailure.digits}
-        atlas=digits
+        guard let clues=ClueAtlas.makeTexture(queue:queue) else {throw LaunchFailure.clues}
+        atlas=clues
         let input=inputs
         layer.onSpatialEvent = { events in input.accept(events) }
     }

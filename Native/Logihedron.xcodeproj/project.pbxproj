@@ -2,7 +2,7 @@
 {
  archiveVersion = 1; classes = {}; objectVersion = 56;
  objects = {
-  00000000000000000000001D = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = DigitAtlas.swift; sourceTree = "<group>"; };
+  00000000000000000000001D = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = ClueAtlas.swift; sourceTree = "<group>"; };
   000000000000000000000031 = { isa = PBXBuildFile; fileRef = 00000000000000000000001D; };
   00000000000000000000000D = { isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Signing.xcconfig; sourceTree = "<group>"; };
   000000000000000000000014 = { isa = PBXFileReference; lastKnownFileType = sourcecode.swift; path = Logihedron.swift; sourceTree = "<group>"; };

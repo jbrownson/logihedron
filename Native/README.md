@@ -10,9 +10,9 @@ Try **Glide** at **240 ms**. Release mid-sweep to let the shell coast. Pause bef
 
 ## Solve a board
 
-Each clue counts lit faces sharing an edge with it. Pinch a clue to highlight its neighbors. A red clue has too many lights or too few spaces left.
+Each dot stands for one lit neighbor sharing an edge with the clue. A hollow ring means zero. The dots stay fixed to their faces as you turn the shell. Pinch a clue to highlight its neighbors. A red clue has too many lights or too few spaces left.
 
-- Pinch with your right hand to light a blank face or your left to mark it dark. Repeat to clear. If the hand is unknown, successive pinches cycle through light, dark and clear.
+- Pinch with your right hand to light a face with a hollow diamond or your left to mark it dark. Repeat to clear. If the hand is unknown, successive pinches cycle through light, dark and clear.
 - Outlined crystals and circled crosses are fixed. Dark marks are optional.
 - When all edges glow mint, pinch to return to the board picker. Press the Digital Crown to leave early. Native progress saves separately for each board, independently of the browser.
 

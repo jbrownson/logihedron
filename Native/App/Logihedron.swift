@@ -63,7 +63,7 @@ struct Lobby: View {
                 Image(systemName:"hexagon").font(.largeTitle).foregroundStyle(.mint)
                 Text("LOGIHEDRON").font(.title.weight(.semibold)).tracking(4)
             }
-            Text("Each number counts lit faces that share an edge. Pinch with your right hand to light a face or your left to mark it. Repeat to clear.")
+            Text("Dots count lit neighbors that share an edge. A ring means zero. Pinch a diamond with your right hand to light it or your left to mark it. Repeat to clear.")
             Picker("Board",selection:$game.index) {
                 ForEach(game.sizes.indices,id:\.self) { i in
                     Text("\(game.sizes[i]) faces").tag(i)

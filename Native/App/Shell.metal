@@ -24,16 +24,19 @@ vertex Raster shellVertex(uint id [[vertex_id]], ushort eyeID [[amplification_id
                           constant Frame &frame [[buffer(2)]]) {
     Vertex v=vertices[id];
     Eye eye=frame.eyes[eyeID];
-    float4x4 mv=eye.view * frame.model;
-    float3x3 basis=float3x3(mv[0].xyz,mv[1].xyz,mv[2].xyz);
-    float3 n=-normalize(basis*v.center.xyz);
-    float3 d=basis*(v.point.xyz-v.center.xyz)/v.center.w;
-    // Rotate each face's tangent plane toward the view plane so that numbers
-    // stay upright even when the user rolls the shell over a pole.
-    float2 xy=d.xy-n.xy*d.z/max(.01f,1.f+n.z);
-    float4 clip=eye.projection*(mv*float4(v.point.xyz*3.f,1.f));
+    // Print the markings in shell space. Both eyes see the same pattern,
+    // even when the viewer rolls their head or a face crosses a pole.
+    float3 n=-normalize(v.center.xyz);
+    float3 axis=abs(n.y)<.99f ? float3(0,1,0) : float3(0,0,1);
+    float3 right=normalize(cross(axis,n));
+    float3 up=cross(n,right);
+    float3 d=(v.point.xyz-v.center.xyz)/v.center.w;
+    float2 xy=float2(dot(d,right),dot(d,up));
+    float4 world=frame.model*float4(v.point.xyz*3.f,1.f);
+    float4 clip=eye.projection*(eye.view*world);
     int face=int(id/18);
-    float light=dot(n,normalize(float3(-.38f,.87f,.32f)));
+    float3 worldNormal=(frame.model*float4(n,0.f)).xyz;
+    float light=dot(worldNormal,normalize(float3(-.38f,.87f,.32f)));
     return {clip,xy,v.point.w,light,int4(flags[face]),face==frame.info.x ? frame.info.y : 0,frame.info.z};
 }
 
@@ -70,7 +73,7 @@ fragment half4 shellFragment(Raster in [[stage_in]], texture2d<float> atlas [[te
     color+=trim*.08f*rim*rim;
     color=mix(color,trim,line(1-r,w)*(mark>0||w>.03f?.94f:.54f));
     if(clue>=0){
-        float2 uv=clamp(float2(p.x,-p.y)/1.04f+.5f,.01f,.99f);
+        float2 uv=clamp(float2(p.x,-p.y)/1.25f+.5f,.01f,.99f);
         uv.x=(float(clue)+uv.x)/8.f;
         float a=atlas.sample(smoothSampler,uv).r;
         float3 ink=status<0?float3(1,.54,.63):status>0?float3(.51,.72,.80):float3(.95,.96,1);
