@@ -25,3 +25,18 @@ for(const [i,n] of levels.entries()){
  for(const c of clues)assert.equal(count(b,c).lit.length,c.clue);
  console.log(i+1,b.length,'faces',clues.length,'clues',given.length,'given',given.filter(c=>c.answer===1).length,'lit',rounds,'rounds');
 }
+
+import {Spin} from './docs/spin.mjs';
+import {Vector3,Quaternion} from './docs/three.module.min.js';
+const spinDistance=hz=>{
+ const q=new Quaternion(),spin=new Spin(),axis=new Vector3(0,1,0);
+ spin.sample(q,0);q.setFromAxisAngle(axis,.28);spin.sample(q,70);spin.release(70);
+ const start=q.clone();
+ for(let i=0;i<2*hz;i++)spin.advance(q,1/hz);
+ assert.equal(spin.speed,0);
+ return start.angleTo(q);
+};
+const ref=spinDistance(90);
+assert.ok(ref>.45&&ref<.52);
+for(const hz of [60,72,80,120])assert.ok(Math.abs(spinDistance(hz)-ref)<.001);
+console.log('Flick distance is consistent at 60–120 Hz.');

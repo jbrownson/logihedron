@@ -36,7 +36,14 @@ export function makeShell(frequency) {
 function rng(seed){
   return ()=>{ seed=Math.imul(1664525,seed)+1013904223|0;return (seed>>>0)/4294967296 };
 }
-export const levels=[3,3,4,4,5,5];
+export const levels=[8,10,12,3,3,4,4,5,5];
+export const classicStart=3;
+export function progressKey(i){
+  return i<classicStart?'logihedron-density-'+levels[i]:'logihedron-v1-'+(i-classicStart);
+}
+export function levelName(i){
+  return (i<classicStart?'Puzzle ':'Classic ')+String(1+(i<classicStart?i:i-classicStart)).padStart(2,'0');
+}
 export function count(board,c){
   const free=[],lit=[];
   for(const j of c.near){
@@ -61,7 +68,7 @@ export function forced(board){
 // useful given and try again. The same two deductions power the hint button.
 export function puzzle(level){
   const board=makeShell(levels[level]);
-  const random=rng([41,324,917,381,194,701][level]);
+  const random=rng([123,920,52,41,324,917,381,194,701][level]);
   const shuffle=a=>{for(let i=a.length-1;i>0;i--){
     const j=Math.floor(random()*(i+1));[a[i],a[j]]=[a[j],a[i]];
   }return a};
@@ -97,8 +104,14 @@ export function puzzle(level){
         const needed=d.clue-lit.length;
         return s+1+((c.answer===1?needed:free.length-needed)===1?5:0);
       },0);
-      open.sort((a,b)=>score(b)-score(a));
-      give(open[0]);
+      // Preserve the original stable tie break without scoring each cell
+      // repeatedly in a sort, especially on the high-density boards.
+      let best=-1, choice;
+      for(const c of open){
+        const points=score(c);
+        if(points>best){best=points;choice=c}
+      }
+      give(choice);
     }
   }
   for(const c of board)if(!c.fixed)c.state=0;

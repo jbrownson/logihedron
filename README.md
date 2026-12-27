@@ -1,12 +1,12 @@
 # Logihedron
 
-A spatial logic puzzle for desktop, Vision Pro and Quest 3. Six deterministic boards use 92, 162 and 252 cells. Progress is saved separately for each puzzle in the current browser and origin.
+A spatial logic puzzle for desktop, Vision Pro and Quest 3. The three headset boards have 642, 1,002 and 1,442 faces. The six original boards and their saved progress remain available as Classic puzzles. Progress is saved separately for each puzzle in the current browser and origin.
 
 [Play Logihedron](https://jbrownson.github.io/logihedron/)
 
 ## Play
 
-Each number counts **lit faces sharing an edge with it**. Numbered faces never light up. Click a number to inspect its neighbors. Try the two zeros on the first board. All their blank neighbors must stay dark. If a clue needs three more lights and has three blanks left, all three must light up.
+Each number counts **lit faces sharing an edge with it**. Numbered faces never light up. Click a number to inspect its neighbors. Start with a zero. All their blank neighbors must stay dark. If a clue needs three more lights and has three blanks left, all three must light up.
 
 - Click a hollow diamond to place a light. Click again to clear it. Outlined crystals and circled crosses are fixed.
 - Right-click to mark a face dark. Marks are optional. Red numbers indicate too many lights or too few remaining spaces.
@@ -16,7 +16,13 @@ Each number counts **lit faces sharing an edge with it**. Numbered faces never l
 
 ## Headsets
 
-Open [Logihedron](https://jbrownson.github.io/logihedron/) in Safari on Vision Pro or Quest Browser and choose **Enter VR**. Look and pinch on Vision Pro, or point and pull the trigger on Quest. Hold for half a second to mark. Drag to rotate the shell. After solving a board, select again for the next puzzle.
+Open [Logihedron](https://jbrownson.github.io/logihedron/) in Safari on Vision Pro or Quest Browser and choose **Enter VR**. Look at a face and pinch on Vision Pro, or aim and pull the trigger on Quest.
+
+- Use your right hand to light and your left to mark. Repeat the same action to clear. When the browser does not identify the hand, each selection cycles from blank to light to mark and back to blank.
+- Drag with either hand to turn the puzzle. Release while moving to coast, or pause before releasing to stop. Catch a moving board with a pinch or trigger press without changing a face.
+- Choose a puzzle before entering VR to try different cell sizes. The typical spacings between neighboring centers are 8.6°, 6.9° and 5.7°.
+
+After solving a board, select again for the next puzzle.
 
 ## Optional local HTTPS server
 
@@ -38,7 +44,7 @@ WebXR requires a secure context. The default launcher makes a temporary self-sig
 python3 serve.py --cert /path/to/fullchain.pem --key /path/to/key.pem
 ```
 
-Use a URL matching the certificate's subject alternative name. For a DNS certificate, use the matching hostname that resolves to the Mac's LAN address in place of the printed IP. Alternatively, the entire docs directory works on a trusted static HTTPS host. No network dependencies or build step are required. Headset behavior still needs a hardware test.
+Use a URL matching the certificate's subject alternative name. For a DNS certificate, use the matching hostname that resolves to the Mac's LAN address in place of the printed IP. Alternatively, the entire docs directory works on a trusted static HTTPS host. No network dependencies or build step are required. The initial build ran on Vision Pro. The revised gestures still need a hardware test.
 
 ## Development
 
