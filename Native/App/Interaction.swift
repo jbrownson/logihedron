@@ -150,14 +150,15 @@ import os
     func displayGlide(interval: TimeInterval) {
         guard let (item, behavior) = glide, let shell = renderer?.shell else { return }
         let running = animator.isRunning
+        let speed = behavior.linearVelocity(for: item).x
         let offset = item.display.offset(frameInterval: interval, sampleTime: item.sampleTime,
-                                         travel: item.center.x, speed: behavior.linearVelocity(for: item).x,
+                                         travel: item.center.x, speed: speed,
                                          running: running)
         let rotation = item.flick.orientation(travel: offset)
         shell.orientation = rotation
         #if DEBUG
         item.trace.record(now: CACurrentMediaTime(), interval: interval, sample: item.sample,
-                          sampleTime: item.sampleTime, raw: item.center.x, visible: offset, rotation: rotation)
+                          sampleTime: item.sampleTime, raw: item.center.x, visible: offset, rotation: rotation, speed: speed)
         #endif
         item.stats.record(interval: interval, sample: item.sample, offset: offset)
         if !running { stopGlide() }

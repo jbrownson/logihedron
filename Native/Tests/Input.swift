@@ -90,6 +90,63 @@ import simd
         print(report)
     }
 
+    static func checkUnevenCoasting() {
+        // Three excerpts from the 90 Hz device traces. These recorded distance
+        // but not speed. Approximate speed from the short steps, assuming a
+        // long step covers two 1/120 s substeps. Production reads UIKit speed.
+        let recordings = [
+            [30.540, 14.896, 14.650, 28.584, 13.941, 13.712, 26.753, 13.048],
+            [52.930, 25.815, 25.392, 49.540, 24.162, 23.766, 46.367, 22.615],
+            [68.508, 33.413, 32.864, 64.121, 31.273, 30.760, 60.014, 29.271]
+        ]
+        func peakChange(_ steps: [Double]) -> Double {
+            zip(steps, steps.dropFirst()).map { abs($0 - $1) / max($0, $1) }.max()!
+        }
+        for steps in recordings {
+            var display = GlideDisplay()
+            let dt = 1.0 / 90
+            let ratio = steps[2] / steps[1]
+            var speed = steps[1] * 120 / pow(ratio, 3)
+            var position = 0.0
+            var last = display.offset(frameInterval: dt, sampleTime: 0, travel: 0, speed: speed, running: true)
+            var shown = [Double]()
+            for (i, step) in steps.enumerated() {
+                position += step
+                speed *= i % 3 == 0 ? ratio * ratio : ratio
+                let offset = display.offset(frameInterval: dt, sampleTime: Double(i + 1) * dt,
+                                            travel: position, speed: speed, running: true)
+                shown.append(offset - last)
+                last = offset
+            }
+            assert(peakChange(steps) > 0.50 && peakChange(shown) < 0.04)
+            print(String(format: "Trace replay with estimated velocities, peak change %.1f%% -> %.1f%%",
+                         100 * peakChange(steps), 100 * peakChange(shown)))
+        }
+
+        // Sweep the relative phase between 120 simulation steps/s and the
+        // display. Callbacks have the correct frame times, even on long steps.
+        for hz in [60, 90, 96, 100, 120] {
+            for phase in [0.0, 0.34, 0.67] {
+                var display = GlideDisplay()
+                let dt = 1.0 / Double(hz)
+                var previous = 0.0
+                var steps = [Double]()
+                for i in 0...hz {
+                    let t = Double(i) * dt
+                    let tick = floor(t * 120 + phase + 1e-9)
+                    let speed = 1000 * exp(-2 * tick / 120)
+                    let travel = (1000 - speed) / 2
+                    let offset = display.offset(frameInterval: dt, sampleTime: t,
+                                                travel: travel, speed: speed, running: true)
+                    if i > 0 { steps.append(offset - previous) }
+                    assert(abs(offset - travel) < speed * 0.02)
+                    previous = offset
+                }
+                assert(peakChange(steps) < 0.05)
+            }
+        }
+    }
+
     static func checkTrace() {
         let dt = 1.0 / 90.0
         func makeTrace(jitter: Bool, corrected: Bool = false) -> GlideTrace {
@@ -120,6 +177,7 @@ import simd
 
     static func main() throws {
         checkTrace()
+        checkUnevenCoasting()
         checkFlicks()
         checkPacing()
         let suite = "LogihedronInput-" + UUID().uuidString

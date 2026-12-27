@@ -12,6 +12,7 @@ struct GlideTrace: Sendable {
         let clock: Double
         let travel: Double
         let visible: Double
+        let speed: Double
         let rotation: simd_quatf
     }
 
@@ -24,22 +25,23 @@ struct GlideTrace: Sendable {
     }
 
     mutating func record(now: Double, interval: Double, sample: Int, sampleTime: Double,
-                         raw: CGFloat, visible: CGFloat, rotation: simd_quatf) {
+                         raw: CGFloat, visible: CGFloat, rotation: simd_quatf, speed: CGFloat = 0) {
         guard now - release <= 1, frames.count < 150 else { return }
         frames.append(Frame(wall: now - release, scene: interval, sample: sample,
-                            clock: sampleTime, travel: raw, visible: visible, rotation: rotation))
+                            clock: sampleTime, travel: raw, visible: visible, speed: speed, rotation: rotation))
     }
 
     struct Step {
         let dt, wall, clock: Double
         let updates: Int
-        let input, output, degrees: Double
+        let input, output, degrees, speed: Double
 
         init(_ a: Frame, _ b: Frame) {
             dt = b.scene
             wall = b.wall - a.wall
             clock = b.clock - a.clock
             updates = b.sample - a.sample
+            speed = b.speed
             input = b.travel - a.travel
             output = b.visible - a.visible
             // atan2 keeps small turns measurable even when the dot product
@@ -80,12 +82,12 @@ struct GlideTrace: Sendable {
                             p95(raw), raw.max()!, p95(shown), shown[worst - 1]),
                      String(format: "Max scene %.1f ms | max callback %.1f ms | no sample %d | multiple %d",
                             rows.map(\.dt).max()! * 1000, rows.map(\.wall).max()! * 1000, missed, batches),
-                     "Around largest change | step, scene ms, wall ms, UIKit ms, samples, raw pt, shown pt, degrees"]
+                     "Around largest change | step, scene ms, wall ms, UIKit ms, samples, raw pt, shown pt, degrees, UIKit pt/s"]
         for i in max(0, worst - 4)...min(rows.count - 1, worst + 3) {
             let s = rows[i]
-            lines.append(String(format: "%d %.2f %.2f %.2f %d %.3f %.3f %.4f",
+            lines.append(String(format: "%d %.2f %.2f %.2f %d %.3f %.3f %.4f %.1f",
                                 i + 1, s.dt * 1000, s.wall * 1000, s.clock * 1000,
-                                s.updates, s.input, s.output, s.degrees))
+                                s.updates, s.input, s.output, s.degrees, s.speed))
         }
         return lines.joined(separator: "\n")
     }

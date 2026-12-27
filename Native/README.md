@@ -34,7 +34,7 @@ The app converts SwiftUI’s 3D drag translation into arc length on a shell with
 
 The resistance uses the normal scroll view deceleration rate as a reference. The board is a RealityKit mesh, so its glide can feel different from a scroll view. To compare on device, try a short slow sweep, a fast flick, then a flick followed by a catch. Check that faster flicks coast longer and that the catch leaves the selected cell unchanged.
 
-During a glide, a RealityKit system samples the UIKit position and velocity at render time. It can project the visible position up to 20 ms between samples. Catching the shell preserves the visible pose. Direct dragging bypasses this step.
+During a glide, RealityKit samples UIKit position and velocity at render time. In the Vision Pro traces, UIKit sometimes advanced twice as far on every third update even with a steady 90 Hz callback rate. The display uses the average of successive UIKit velocities over each scene interval, smoothing only the correction toward UIKit’s measured position. Projection is limited to 20 ms of travel. UIKit determines the resting position. Catching the shell preserves the visible pose, and dragging bypasses the correction.
 
 RealityKit renders one rotating mesh. Metal prepares a texture atlas of the face designs at startup. Edits change the texture coordinates for the affected visual states. The app includes all three generated boards and runs offline.
 

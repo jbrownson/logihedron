@@ -1,27 +1,44 @@
 import Foundation
 
-// RealityKit can request several frames between UIKit Dynamics steps.
-// Match the two clocks using their elapsed times. Only the displayed offset
-// gets a short look-ahead. UIKit remains the source of speed, travel and rest.
+// The Vision Pro traces show 90 callbacks/s but a long/short/short pattern
+// in the UIKit position increments. Resample using the current UIKit speed.
+// UIKit still controls deceleration and the final resting position.
 struct GlideDisplay {
     private var previousTime: TimeInterval?
     private var lead: TimeInterval = 0
+    private var previousSpeed: CGFloat = 0
+    private var reference: CGFloat = 0
     private var visible: CGFloat = 0
 
-    mutating func offset(frameInterval: TimeInterval, sampleTime: TimeInterval,
+    mutating func offset(frameInterval dt: TimeInterval, sampleTime: TimeInterval,
                          travel: CGFloat, speed: CGFloat, running: Bool) -> CGFloat {
         guard running else { return travel }
-        if let previousTime, sampleTime >= previousTime, frameInterval < 0.05 {
-            let elapsed = sampleTime - previousTime
-            lead = min(0.020, max(0, lead + frameInterval - elapsed))
-        } else {
-            // Never extrapolate across a pause, clock reset or long stall.
-            lead = 0
+        let velocity = max(0, speed)
+        defer {
+            previousTime = sampleTime
+            previousSpeed = velocity
         }
-        previousTime = sampleTime
-        // The item travels in the positive direction until caught. Prevent
-        // a small step back when a late sample replaces a projected position.
-        visible = max(visible, travel + max(0, speed) * lead)
+        guard let previousTime, sampleTime >= previousTime, dt > 0, dt < 0.05 else {
+            lead = 0
+            reference = travel
+            visible = max(visible, travel)
+            return visible
+        }
+
+        // A render may also fall between two distinct UIKit callbacks.
+        lead = min(0.020, max(0, lead + dt - (sampleTime - previousTime)))
+        let limit = travel + velocity * 0.020
+        let current = travel + velocity * lead
+        let advance = (previousSpeed + velocity) * 0.5 * dt
+        // Two low-pass stages on position error suppress the 30 Hz ripple
+        // without assuming a particular display rate. The 65 ms constant
+        // applies only to corrections. Both positions advance immediately.
+        let weight = dt / (0.065 + dt)
+        reference += advance
+        reference = min(limit, reference + weight * (current - reference))
+        let predicted = visible + advance
+        let estimate = predicted + weight * (reference - predicted)
+        visible = max(visible, min(limit, estimate))
         return visible
     }
 }
