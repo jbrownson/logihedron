@@ -67,28 +67,70 @@ export function enableVR({renderer,scene,spin,hit,act,setHover,modal,button,mesh
    if(banner){scene.remove(banner);banner.material.map.dispose();banner.material.dispose();banner.geometry.dispose();banner=null}
    active=session=center=null;exit(outside);
  }
- button.onclick=async()=>{
+ let starting=false;
+ function failure(stage,err){
+   const name=err?.name||'Error';
+   let advice='Try again. If it repeats, reload this tab.';
+   if(stage==='Session request'){
+     if(name==='InvalidStateError'){
+       advice='Exit any other immersive session, bring this tab to the front, then try again.';
+     }else if(name==='SecurityError'||name==='NotAllowedError'){
+       advice='Open the game directly in your headset browser. Check this site’s immersive access and allow VR when prompted.';
+     }else if(name==='NotSupportedError'){
+       advice='The browser could not start immersive VR. Open the game directly in Safari on Vision Pro or Quest Browser.';
+     }
+   }
+   // Treat browser-provided error strings as untrusted text.
+   const detail=String(err?.message||'').slice(0,350);
+   const reason=[name,detail].filter(Boolean).join(' — ')
+     .replaceAll('&','&amp;').replaceAll('<','&lt;').replaceAll('>','&gt;');
+   modal('Couldn’t start VR','<p><strong>'+stage+'</strong><br>'+reason+'</p><p>'+advice+'</p>',
+     [['Try again',start,'primary'],['Reload game',()=>window.location.reload()]]);
+   console.warn(stage,err);
+ }
+ async function start(){
+   // A second click during a permission prompt must not cancel the first session.
+   if(starting||session)return;
    if(!navigator.xr||!window.isSecureContext){
      modal('Play in VR','<p>Open this game over HTTPS in Safari on Vision Pro or in Quest Browser. On this screen, use <strong>Go inside</strong> to explore the same view.</p>');
      return;
    }
+   starting=true;
+   button.disabled=true;
+   let stage='Session request',candidate=null,ended=false;
    try{
-     session=await navigator.xr.requestSession('immersive-vr',{optionalFeatures:['local-floor']});
+     // Keep the call in the user gesture. The shell uses local space and
+     // the first viewer pose, so it needs no floor or hand-tracking data.
+     candidate=await navigator.xr.requestSession('immersive-vr');
+     stage='Headset display';
+     const ready=renderer.xr.setSession(candidate);
+     candidate.addEventListener('end',()=>{
+       ended=true;
+       if(session===candidate)end();
+     },{once:true});
+     await ready;
+     if(ended)throw new Error('The headset ended the session during startup.');
+     stage='Puzzle setup';
      outside=enter();
-     await renderer.xr.setSession(session);
+     session=candidate;
      session.addEventListener('selectstart',press);
      session.addEventListener('select',release);
      session.addEventListener('selectend',e=>{
        const held=active;
        if(held?.source===e.inputSource)setTimeout(()=>{if(active===held)active=null},80);
      });
-     session.addEventListener('end',end,{once:true});
    }catch(err){
-     if(session){await session.end().catch(()=>{});end()}
-     modal('VR unavailable','<p>Open this page directly in your headset browser and allow immersive VR access. You can also use <strong>Go inside</strong> on desktop.</p>');
-     console.warn(err);
+     if(candidate&&!ended){
+       try{await candidate.end()}catch(cleanupError){console.warn(cleanupError)}
+       if(session===candidate)end();
+     }
+     failure(stage,err);
+   }finally{
+     starting=false;
+     button.disabled=false;
    }
- };
+ }
+ button.onclick=start;
  function showWin(pose){
    if(!banner){
      const c=document.createElement('canvas');c.width=1024;c.height=160;
