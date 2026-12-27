@@ -1,6 +1,6 @@
 import ARKit
 import CompositorServices
-import MetalKit
+import Metal
 import SwiftUI
 
 struct ShellConfiguration: CompositorLayerConfiguration {
@@ -28,6 +28,7 @@ private struct Uniforms {
 enum LaunchFailure: String, LocalizedError {
     case data="The puzzle data is missing."
     case gpu="Metal could not prepare the board."
+    case digits="Metal could not prepare the clue numbers."
     case tracking="Vision Pro could not start head tracking."
     var errorDescription: String? { rawValue }
 }
@@ -80,28 +81,10 @@ final class Renderer: @unchecked Sendable {
         z.depthCompareFunction = .greater
         guard let depth=device.makeDepthStencilState(descriptor:z) else {throw LaunchFailure.gpu}
         self.depth=depth
-        atlas=try Self.makeDigits(device)
+        guard let digits=DigitAtlas.makeTexture(queue:queue) else {throw LaunchFailure.digits}
+        atlas=digits
         let input=inputs
         layer.onSpatialEvent = { events in input.accept(events) }
-    }
-
-    @MainActor private static func makeDigits(_ device: MTLDevice) throws -> MTLTexture {
-        let format=UIGraphicsImageRendererFormat()
-        format.scale=1
-        format.opaque=false
-        let draw=UIGraphicsImageRenderer(size:CGSize(width:1024,height:128),format:format)
-        let image=draw.image { _ in
-            let attrs:[NSAttributedString.Key:Any]=[.font:UIFont.systemFont(ofSize:96,weight:.medium),
-                                                   .foregroundColor:UIColor.white]
-            for i in 0...6 {
-                let text=String(i) as NSString
-                let size=text.size(withAttributes:attrs)
-                text.draw(at:CGPoint(x:CGFloat(128*i+64)-size.width/2,y:64-size.height/2),withAttributes:attrs)
-            }
-        }
-        guard let cg=image.cgImage else {throw LaunchFailure.gpu}
-        return try MTKTextureLoader(device:device).newTexture(cgImage:cg,options:[
-            .origin:MTKTextureLoader.Origin.topLeft,.generateMipmaps:true,.SRGB:false])
     }
 
     @MainActor func start() async throws {

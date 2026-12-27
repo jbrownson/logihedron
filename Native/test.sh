@@ -11,3 +11,5 @@ swiftc -module-cache-path "$build/cache" Native/App/Board.swift Native/Tests/Boa
 "$build/boards"
 swiftc -module-cache-path "$build/cache" -import-objc-header Native/Core/Motion.h Native/App/Board.swift Native/App/Interaction.swift Native/Tests/Input.swift "$build/motion.o" -o "$build/input"
 "$build/input"
+swiftc -module-cache-path "$build/cache" Native/App/DigitAtlas.swift Native/Tests/Digits.swift -o "$build/digits"
+"$build/digits"

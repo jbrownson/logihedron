@@ -72,7 +72,7 @@ fragment half4 shellFragment(Raster in [[stage_in]], texture2d<float> atlas [[te
     if(clue>=0){
         float2 uv=clamp(float2(p.x,-p.y)/1.04f+.5f,.01f,.99f);
         uv.x=(float(clue)+uv.x)/8.f;
-        float a=atlas.sample(smoothSampler,uv).a;
+        float a=atlas.sample(smoothSampler,uv).r;
         float3 ink=status<0?float3(1,.54,.63):status>0?float3(.51,.72,.80):float3(.95,.96,1);
         color=mix(color,ink,a);
     }else if(mark>0){
