@@ -20,7 +20,7 @@ Open [Logihedron](https://jbrownson.github.io/logihedron/) in Safari on Vision P
 
 ## Optional local HTTPS server
 
-Use a Mac with Python 3.9 or later and OpenSSL. On a private Wi-Fi network shared with the headset, run the following from the unzipped project directory.
+Use a Mac with Python 3.9 or later and OpenSSL. On a private Wi-Fi network shared with the headset, run the following from the project directory.
 
 ```sh
 python3 serve.py
@@ -42,7 +42,9 @@ Use a URL matching the certificate's subject alternative name. For a DNS certifi
 
 ## Development
 
-GitHub Pages serves the static game from the docs directory on main. The local server serves live files under docs. Refresh after editing. No npm install is needed. Three.js r184 is included under its MIT license.
+GitHub Pages automatically deploys the root of `gh-pages`. Edit `docs/` on `main`, push to GitHub, then run `./publish.sh` to test and publish the exact contents of `origin/main:docs`. The script leaves your working branch untouched.
+
+The local server serves live files under docs. Refresh after editing. No npm install is needed. Three.js r184 is included under its MIT license.
 
 - docs/puzzle.mjs builds the dual of a subdivided icosahedron. Its topology, clue counts and constraint propagation are independent of the display.
 - docs/visual.mjs draws the board in a single mesh and keeps digits upright.
