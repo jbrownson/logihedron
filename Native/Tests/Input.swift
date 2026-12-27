@@ -90,7 +90,36 @@ import simd
         print(report)
     }
 
+    static func checkTrace() {
+        let dt = 1.0 / 90.0
+        func makeTrace(jitter: Bool, corrected: Bool = false) -> GlideTrace {
+            var trace = GlideTrace(release: 0)
+            for i in 0...180 {
+                let t = Double(i) * dt
+                let raw = Double(i) + (jitter && i.isMultiple(of: 2) ? 0.4 : 0)
+                let shown = corrected ? Double(i) : raw
+                let angle = Float(shown * 0.001)
+                let q = simd_quatf(angle: angle, axis: [0, 1, 0]) * ShellDrag.initialOrientation
+                trace.record(now: t, interval: dt, sample: i, sampleTime: t,
+                             raw: raw, visible: shown, rotation: q)
+            }
+            return trace
+        }
+
+        let smooth = makeTrace(jitter: false)
+        let uneven = makeTrace(jitter: true)
+        let corrected = makeTrace(jitter: true, corrected: true)
+        assert(smooth.steps.count == 90 && smooth.summary() != nil)
+        assert(GlideTrace.changes(smooth.steps, \.degrees).max()! < 0.2)
+        assert(uneven.steps.allSatisfy { $0.updates == 1 && $0.output > 0 })
+        assert(GlideTrace.changes(uneven.steps, \.degrees).min()! > 55)
+        assert(GlideTrace.changes(corrected.steps, \.input).min()! > 55)
+        assert(GlideTrace.changes(corrected.steps, \.degrees).max()! < 0.2)
+        print("Detected alternating step sizes at 90 Hz with zero repeated positions")
+    }
+
     static func main() throws {
+        checkTrace()
         checkFlicks()
         checkPacing()
         let suite = "LogihedronInput-" + UUID().uuidString

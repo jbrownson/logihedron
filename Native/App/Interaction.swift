@@ -58,6 +58,8 @@ struct ShellFlick {
 import SwiftUI
 import RealityKit
 import UIKit
+import QuartzCore
+import os
 
 // No view or timer is needed. UIKit owns the integration and rest decision.
 @MainActor private final class ScrollItem: NSObject, UIDynamicItem {
@@ -78,6 +80,9 @@ import UIKit
     }
     var display = GlideDisplay()
     var stats = GlideStats()
+    #if DEBUG
+    var trace = GlideTrace(release: CACurrentMediaTime())
+    #endif
     let flick: ShellFlick
 
     init(flick: ShellFlick, animator: UIDynamicAnimator) {
@@ -91,6 +96,8 @@ import UIKit
     private(set) var renderer: Renderer?
     private var drag: ShellDrag?
     private let animator = UIDynamicAnimator()
+    private let signposter = OSSignposter(subsystem: "com.jbrownson.Logihedron", category: "Motion")
+    private var glideInterval: OSSignpostIntervalState?
     private var glide: (item: ScrollItem, behavior: UIDynamicItemBehavior)?
     private(set) var lastReport: String?
     private var owner: SpatialEventCollection.Event.ID?
@@ -135,6 +142,7 @@ import UIKit
         behavior.resistance = -1000 * log(UIScrollView.DecelerationRate.normal.rawValue)
         behavior.addLinearVelocity(CGPoint(x: flick.speed, y: 0), for: point)
         glide = (point, behavior)
+        glideInterval = signposter.beginInterval("Shell glide")
         animator.addBehavior(behavior)
         shell.components.set(GlideComponent(controller: self))
     }
@@ -145,7 +153,12 @@ import UIKit
         let offset = item.display.offset(frameInterval: interval, sampleTime: item.sampleTime,
                                          travel: item.center.x, speed: behavior.linearVelocity(for: item).x,
                                          running: running)
-        shell.orientation = item.flick.orientation(travel: offset)
+        let rotation = item.flick.orientation(travel: offset)
+        shell.orientation = rotation
+        #if DEBUG
+        item.trace.record(now: CACurrentMediaTime(), interval: interval, sample: item.sample,
+                          sampleTime: item.sampleTime, raw: item.center.x, visible: offset, rotation: rotation)
+        #endif
         item.stats.record(interval: interval, sample: item.sample, offset: offset)
         if !running { stopGlide() }
     }
@@ -156,6 +169,15 @@ import UIKit
         renderer?.shell.components.remove(GlideComponent.self)
         animator.removeAllBehaviors()
         glide = nil
+        if let glideInterval {
+            signposter.endInterval("Shell glide", glideInterval)
+            self.glideInterval = nil
+        }
+        #if DEBUG
+        Task.detached(priority: .utility) { [trace = item.trace] in
+            if let summary = trace.summary() { print(summary) }
+        }
+        #endif
         if let report = item.stats.report {
             lastReport = report
             print("Logihedron glide – " + report)

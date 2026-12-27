@@ -14,7 +14,9 @@ After a flick, press the Digital Crown to return to the picker. **Last glide** r
 - **Longest gap** is the largest interval between RealityKit updates during that glide. For gaps of 20 ms or more, the report includes when the longest gap started and how many UIKit position changes occurred during it.
 - **Repeats** counts intervals where the displayed travel stayed unchanged. Some can occur near rest.
 
-These are app-side measurements. They cannot establish how many frames the headset actually presented.
+In Debug builds, each flick also records up to one second of motion in memory. After the glide ends, look for `Logihedron glide trace` in the Xcode console. It compares the percentage change in speed between consecutive scene updates for the raw UIKit position and the shell rotation. The short table shows the steps around the largest change in angular speed. A normal, slowing flick should show some change. Large alternating steps can produce judder even with zero repeated positions.
+
+These are app-side measurements. They cannot establish how many frames the headset actually presented. For a device profile, the `Shell glide` signpost marks each coast in Instruments.
 
 ## Solve a board
 
