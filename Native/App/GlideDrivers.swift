@@ -55,8 +55,6 @@ enum GlideMode: String, CaseIterable {
 
     init?(flick: ShellFlick, shell: ModelEntity, mode: GlideMode) {
         self.shell = shell
-        // Use the normal scroll rate as a common starting point for damping.
-        let damping = -1000 * log(UIScrollView.DecelerationRate.normal.rawValue)
         switch mode {
         case .off:
             return nil
@@ -71,7 +69,9 @@ enum GlideMode: String, CaseIterable {
             var body = PhysicsBodyComponent(massProperties: .init(mass: 1, inertia: .one), mode: .dynamic)
             body.isAffectedByGravity = false
             body.isTranslationLocked = (true, true, true)
-            body.angularDamping = Float(damping)
+            // Vision Pro at 90 Hz: damping 2.002 lost 11.12% of spin per
+            // frame. UIKit averaged 2.18%. Scale once at release to match.
+            body.angularDamping = 0.393
             shell.physicsBody = body
             shell.physicsMotion = PhysicsMotionComponent()
             // Isotropic unit inertia makes the impulse numerically equal
@@ -82,7 +82,7 @@ enum GlideMode: String, CaseIterable {
             let item = ScrollItem(flick: flick, animator: animator)
             let behavior = UIDynamicItemBehavior(items: [item])
             behavior.allowsRotation = false
-            behavior.resistance = damping
+            behavior.resistance = -1000 * log(UIScrollView.DecelerationRate.normal.rawValue)
             behavior.addLinearVelocity(CGPoint(x: flick.speed, y: 0), for: item)
             driver = .scroll(animator, item, behavior)
             animator.addBehavior(behavior)

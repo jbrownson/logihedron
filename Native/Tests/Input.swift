@@ -193,6 +193,17 @@ import simd
         assert(!stats.report!.contains("UIKit") && !direct.summary()!.contains("UIKit"))
         assert(direct.summary()!.contains("body rad/s"))
         assert(GlideTrace.changes(direct.steps, \.degrees).max()! < 0.01)
+        assert(direct.halfSpeedTime == nil)
+        // Replay measured 90 Hz spin decay and the UIKit target. Startup
+        // and rest samples must not affect the measured half-speed time.
+        for (retained, expected) in [(0.8888, 0.0653), (0.97818, 0.3491)] {
+            var coast = GlideTrace(release: 0)
+            for i in 0...60 {
+                let speed: Float = i == 0 || i == 60 ? 0 : Float(pow(retained, Double(i - 1)))
+                coast.recordPhysics(now: Double(i) * dt, interval: dt, rotation: end, speed: speed)
+            }
+            assert(abs(coast.halfSpeedTime! - expected) < 0.001)
+        }
         let smooth = makeTrace(jitter: false)
         let uneven = makeTrace(jitter: true)
         let corrected = makeTrace(jitter: true, corrected: true)

@@ -37,7 +37,7 @@ SwiftUI recognizes a drag or a spatial tap on a stationary RealityKit hit surfac
 - **RealityKit** applies one angular impulse to the shell. Translation is locked, gravity is disabled and the physics shape ignores collisions. RealityKit controls rotation and damping on its engine clock. The app observes the pose for diagnostics and removes the body at rest or on a catch.
 - **UIKit** moves a dynamic item along the flick direction. The display uses the average of successive UIKit velocities over each scene interval and smooths corrections toward the measured position. Projection is limited to 20 ms of travel. UIKit determines the resting position.
 
-Both modes use the normal scroll view deceleration rate as a starting point. The physics engines can produce different stopping distances.
+UIKit uses the normal scroll view deceleration rate. At 90 Hz on Vision Pro, the same numeric damping value in RealityKit reduced speed by about 11.12% per frame, compared with UIKit’s 2.18% average. RealityKit uses a separate angular damping value of 0.393 to target UIKit’s roughly 350 ms time to half speed. The debug trace reports this time when the glide lasts long enough to measure it.
 
 RealityKit renders one rotating mesh. Metal prepares a texture atlas of the face designs at startup. Edits change the texture coordinates for the affected visual states. The app includes all three generated boards and runs offline.
 

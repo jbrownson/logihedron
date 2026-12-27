@@ -72,6 +72,25 @@ struct GlideTrace: Sendable {
         }
     }
 
+    // Measure elapsed scene time to half speed after the glide ends. Skip
+    // startup zeros and a sudden stop before the crossing (sleep or catch).
+    var halfSpeedTime: Double? {
+        let moving = frames.drop(while: { $0.speed <= 0 })
+        guard let first = moving.first else { return nil }
+        let half = first.speed / 2
+        var elapsed = 0.0
+        var previous = first.speed
+        for frame in moving.dropFirst() {
+            guard frame.speed > 0, frame.scene > 0 else { return nil }
+            if frame.speed <= half {
+                return elapsed + frame.scene * (previous - half) / (previous - frame.speed)
+            }
+            elapsed += frame.scene
+            previous = frame.speed
+        }
+        return nil
+    }
+
     func summary() -> String? {
         let rows = steps
         guard rows.count >= 5, let first = frames.first else { return nil }
@@ -83,6 +102,9 @@ struct GlideTrace: Sendable {
         let engine = physics ? "RealityKit physics" : "UIKit"
         var lines = [String(format: "Logihedron glide trace | \(engine) | first %.0f ms | %d intervals | release to first %.1f ms",
                             frames.last!.wall * 1000, rows.count, first.wall * 1000)]
+        if let halfSpeedTime {
+            lines.append(String(format: "Time to half speed | %.1f ms", halfSpeedTime * 1000))
+        }
         var speeds = "Speed change p95 / max"
         var timing = String(format: "Max scene %.1f ms | max callback %.1f ms",
                             rows.map(\.dt).max()! * 1000, rows.map(\.wall).max()! * 1000)
