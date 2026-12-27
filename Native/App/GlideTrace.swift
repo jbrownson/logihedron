@@ -2,7 +2,7 @@
 import Foundation
 import simd
 
-// A short in-memory trace of the fast part of a coast. No formatting,
+// A bounded in-memory trace of a coast. No formatting,
 // sorting, or logging on the render path. No head or hand poses are logged.
 struct GlideTrace: Sendable {
     struct Frame: Sendable {
@@ -16,13 +16,15 @@ struct GlideTrace: Sendable {
         let rotation: simd_quatf
     }
 
+    // Over five seconds at 120 Hz, with no growing buffer during motion.
+    private static let limit = 640
     private var frames: [Frame] = []
     private let release: Double
     private var physics = false
 
     init(release: Double) {
         self.release = release
-        frames.reserveCapacity(150)
+        frames.reserveCapacity(Self.limit)
     }
 
     mutating func recordPhysics(now: Double, interval: Double, rotation: simd_quatf, speed: Float) {
@@ -33,17 +35,18 @@ struct GlideTrace: Sendable {
 
     mutating func record(now: Double, interval: Double, sample: Int, sampleTime: Double,
                          raw: CGFloat, visible: CGFloat, rotation: simd_quatf, speed: CGFloat = 0) {
-        guard now - release <= 1, frames.count < 150 else { return }
+        guard frames.count < Self.limit else { return }
         frames.append(Frame(wall: now - release, scene: interval, sample: sample,
                             clock: sampleTime, travel: raw, visible: visible, speed: speed, rotation: rotation))
     }
 
     struct Step {
-        let dt, wall, clock: Double
+        let dt, wall, clock, time: Double
         let updates: Int
         let input, output, degrees, speed: Double
 
         init(_ a: Frame, _ b: Frame) {
+            time = b.wall
             dt = b.scene
             wall = b.wall - a.wall
             clock = b.clock - a.clock
@@ -59,7 +62,14 @@ struct GlideTrace: Sendable {
     }
 
     var steps: [Step] {
-        zip(frames, frames.dropFirst()).map { Step($0, $1) }.filter { $0.dt > 0 && $0.dt.isFinite }
+        var active = frames[...]
+        if physics {
+            // Keep isolated zeros during motion. Only trim the stationary
+            // samples at startup and while the controller confirms rest.
+            while active.first?.speed == 0 { active = active.dropFirst() }
+            while active.last?.speed == 0 { active = active.dropLast() }
+        }
+        return zip(active, active.dropFirst()).map { Step($0, $1) }.filter { $0.dt > 0 && $0.dt.isFinite }
     }
 
     // Compare adjacent speeds, not distances. A steady 90 Hz glide with
@@ -106,8 +116,10 @@ struct GlideTrace: Sendable {
             lines.append(String(format: "Time to half speed | %.1f ms", halfSpeedTime * 1000))
         }
         var speeds = "Speed change p95 / max"
-        var timing = String(format: "Max scene %.1f ms | max callback %.1f ms",
-                            rows.map(\.dt).max()! * 1000, rows.map(\.wall).max()! * 1000)
+        let scene = rows.max { $0.dt < $1.dt }!
+        let callback = rows.max { $0.wall < $1.wall }!
+        var timing = String(format: "Max scene %.1f ms at %.3f s | max callback %.1f ms at %.3f s",
+                            scene.dt * 1000, scene.time, callback.wall * 1000, callback.time)
         if !physics {
             let raw = Self.changes(rows, \.input)
             speeds += String(format: " | UIKit %.1f%% / %.1f%%", p95(raw), raw.max()!)
@@ -115,8 +127,20 @@ struct GlideTrace: Sendable {
                              rows.filter { $0.updates == 0 }.count, rows.filter { $0.updates > 1 }.count)
         }
         speeds += String(format: " | shell %.1f%% / %.1f%%", p95(shown), shown[worst - 1])
+        if physics {
+            // Compare actual angular travel to the body's reported speed.
+            // Use absolute degrees so a tiny near-rest change can't hide a
+            // larger hitch. This comparison never feeds back into motion.
+            func discrepancy(_ step: Step) -> Double {
+                abs(step.degrees - step.speed * step.dt * 180 / .pi)
+            }
+            let peak = rows.max { discrepancy($0) < discrepancy($1) }!
+            lines.append(String(format: "Max pose vs spin difference %.4f deg at %.3f s | step %.4f deg | body %.4f rad/s",
+                                discrepancy(peak), peak.time, peak.degrees, peak.speed))
+        }
         let columns = physics ? "degrees, body rad/s" : "UIKit ms, samples, raw pt, shown pt, degrees, UIKit pt/s"
-        lines += [speeds, timing, "Around largest change | step, scene ms, wall ms, " + columns]
+        let when = String(format: "%.3f s", rows[worst].time)
+        lines += [speeds, timing, "Around largest change at " + when + " | step, scene ms, wall ms, " + columns]
         for i in max(0, worst - 4)...min(rows.count - 1, worst + 3) {
             let s = rows[i]
             if physics {

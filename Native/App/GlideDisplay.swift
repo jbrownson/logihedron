@@ -55,11 +55,15 @@ struct GlideStats {
     private var lastSample: Int?
     private var lastOffset: CGFloat?
     private var lastRotation: simd_quatf?
+    private var restingTail = 0
 
-    mutating func recordPhysics(interval: TimeInterval, rotation: simd_quatf) {
+    mutating func recordPhysics(interval: TimeInterval, rotation: simd_quatf, speed: Float) {
         defer { lastRotation = rotation }
         guard let lastRotation, interval > 0, interval.isFinite else { return }
         let same = lastRotation.vector == rotation.vector || lastRotation.vector == -rotation.vector
+        // Only exclude consecutive zero-speed repeats at the very end.
+        // A subsequent moving frame makes any earlier repeat count again.
+        restingTail = same && speed == 0 ? restingTail + 1 : 0
         count(interval: interval, updates: 0, same: same)
     }
 
@@ -90,7 +94,7 @@ struct GlideStats {
         var text = lastRotation == nil
             ? String(format: "RealityKit %.0f Hz  ·  UIKit %.0f Hz", Double(frames) / duration, Double(samples) / duration)
             : String(format: "RealityKit physics  ·  Scene %.0f Hz", Double(frames) / duration)
-        text += String(format: "  ·  Longest gap %.1f ms  ·  Repeats %d/%d", longest * 1000, repeated, frames)
+        text += String(format: "  ·  Longest gap %.1f ms  ·  Repeats %d/%d", longest * 1000, repeated - restingTail, frames - restingTail)
         if longest >= 0.020 {
             text += String(format: "\nGap start %.2f s of %.2f s", gapStart, duration)
             if lastRotation == nil { text += String(format: "  ·  UIKit samples in gap %d", gapSamples) }

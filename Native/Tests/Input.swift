@@ -184,11 +184,11 @@ import simd
             let t = Double(i) * dt
             let q = simd_quatf(angle: Float(t), axis: [0, 1, 0])
             direct.recordPhysics(now: t, interval: dt, rotation: q, speed: 1)
-            stats.recordPhysics(interval: dt, rotation: q)
+            stats.recordPhysics(interval: dt, rotation: q, speed: 1)
         }
         assert(stats.frames == 90 && stats.repeated == 0)
         let end = simd_quatf(angle: 1, axis: [0, 1, 0])
-        stats.recordPhysics(interval: 0.025, rotation: simd_quatf(vector: -end.vector))
+        stats.recordPhysics(interval: 0.025, rotation: simd_quatf(vector: -end.vector), speed: 1)
         assert(stats.repeated == 1 && stats.report!.contains("RealityKit physics"))
         assert(!stats.report!.contains("UIKit") && !direct.summary()!.contains("UIKit"))
         assert(direct.summary()!.contains("body rad/s"))
@@ -204,10 +204,25 @@ import simd
             }
             assert(abs(coast.halfSpeedTime! - expected) < 0.001)
         }
+        // A single held frame 1.5 s into a coast, followed by a catch-up.
+        // Four stationary frames at the end should not mask it.
+        var late = GlideTrace(release: 0)
+        var lateStats = GlideStats()
+        for i in 0...229 {
+            let step = i == 135 ? 134 : min(i, 225)
+            let q = simd_quatf(angle: Float(Double(step) * dt), axis: [0, 1, 0])
+            let speed: Float = i == 135 || i > 225 ? 0 : 1
+            let now = Double(i) * dt + (i == 135 ? 0.008 : 0)
+            late.recordPhysics(now: now, interval: dt, rotation: q, speed: speed)
+            lateStats.recordPhysics(interval: dt, rotation: q, speed: speed)
+        }
+        assert(late.steps.count == 225 && late.steps[134].degrees < 0.0001)
+        assert(late.summary()!.contains("max callback 19.1 ms at 1.508 s"))
+        assert(lateStats.report!.contains("Repeats 1/225"))
         let smooth = makeTrace(jitter: false)
         let uneven = makeTrace(jitter: true)
         let corrected = makeTrace(jitter: true, corrected: true)
-        assert(smooth.steps.count == 90 && smooth.summary() != nil)
+        assert(smooth.steps.count == 180 && smooth.summary() != nil)
         assert(GlideTrace.changes(smooth.steps, \.degrees).max()! < 0.2)
         assert(uneven.steps.allSatisfy { $0.updates == 1 && $0.output > 0 })
         assert(GlideTrace.changes(uneven.steps, \.degrees).min()! > 55)

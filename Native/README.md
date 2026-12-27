@@ -6,7 +6,7 @@ Open `Logihedron.xcodeproj` in Xcode with the visionOS SDK and Metal Toolchain i
 
 Choose **RealityKit** (the default), **UIKit** or **Off** under **Glide**. Look at a face, pinch and drag sideways. Release mid-sweep to coast, or pause before releasing to stop. Pinch again to catch the moving board without editing a cell. **Off** disables coasting.
 
-To compare on Vision Pro, use the same board in both modes. Try a slow sweep, a fast flick that comes to rest, then a flick followed by a catch. Watch the dots during the first second of each coast.
+To compare on Vision Pro, use the same board in both modes. Try a slow sweep, a fast flick that comes to rest, then a flick followed by a catch. Watch the dots throughout each coast.
 
 ## Check glide smoothness
 
@@ -14,11 +14,11 @@ After a flick, press the Digital Crown to return to the picker. **Last glide** r
 
 - **RealityKit physics** reports scene updates per second. In the comparison mode, **RealityKit** counts scene updates and **UIKit** counts position changes from UIKit Dynamics.
 - **Longest gap** is the largest interval between scene updates. The report includes timing for gaps of at least 20 ms.
-- **Repeats** counts unchanged shell orientations in RealityKit mode and unchanged displayed offsets in UIKit mode. A few can occur as the body settles.
+- **Repeats** counts unchanged shell orientations in RealityKit mode and unchanged displayed offsets in UIKit mode. The RealityKit count excludes trailing repeats at zero speed while the controller confirms the shell has stopped.
 
-In Debug builds, each flick records up to one second of motion in memory. After the glide ends, look for `Logihedron glide trace` in the Xcode console. Both modes report changes in shell speed between consecutive scene updates. The table shows steps around the largest change, alongside angular velocity from RealityKit or raw samples from UIKit. Large alternating steps can produce judder even with zero repeated positions.
+In Debug builds, each flick records up to 640 samples in memory (about seven seconds at 90 Hz). After the glide ends, look for `Logihedron glide trace` in the Xcode console. Both modes report changes in shell speed between consecutive scene updates and the times of the longest scene and callback intervals. RealityKit also reports the largest difference between measured rotation and the angle implied by the reported spin rate over that interval. The table shows steps around the largest change, alongside angular velocity from RealityKit or raw samples from UIKit. Large alternating steps can produce judder even with zero repeated positions.
 
-These are app-side measurements. They cannot establish how many frames the headset actually presented. For a device profile, the `Shell glide` signpost marks each coast in Instruments.
+These are app-side measurements. They cannot establish how many frames the headset actually presented. For a device profile, use the RealityKit Trace template in Instruments and check the RealityKit Frames track for missed deadlines. The app emits a `Shell glide` signpost interval for each coast.
 
 ## Solve a board
 

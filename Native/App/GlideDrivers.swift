@@ -94,7 +94,7 @@ enum GlideMode: String, CaseIterable {
         case .physics:
             let rotation = shell.orientation
             let speed = simd_length(shell.physicsMotion?.angularVelocity ?? .zero)
-            stats.recordPhysics(interval: interval, rotation: rotation)
+            stats.recordPhysics(interval: interval, rotation: rotation, speed: speed)
             #if DEBUG
             trace.recordPhysics(now: CACurrentMediaTime(), interval: interval, rotation: rotation, speed: speed)
             #endif
